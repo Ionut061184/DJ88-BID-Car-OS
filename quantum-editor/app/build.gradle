@@ -2,12 +2,7 @@ plugins { id 'com.android.application' version '8.6.1' }
 android {
  namespace 'ro.dj88bid.quantumeditor'
  compileSdk 35
- defaultConfig { applicationId 'ro.dj88bid.quantumeditor'; minSdk 23; targetSdk 28; versionCode 11; versionName '11.0' }
- sourceSets { main { assets.srcDirs = ['src/main/assets'] } }
+ defaultConfig { applicationId 'ro.dj88bid.nativeeditor'; minSdk 23; targetSdk 28; versionCode 1; versionName '1.0-native-prototype' }
+ sourceSets { main { java.exclude '**/EditorActivity.java'; java.exclude '**/SmartAndroid.java' } }
+ compileOptions { sourceCompatibility JavaVersion.VERSION_1_8; targetCompatibility JavaVersion.VERSION_1_8 }
 }
-tasks.register('copyEditor', Copy) {
- from rootProject.file('../DJ88-EditTheme-Adaptive-V11-NativeAppPanel.html')
- into layout.projectDirectory.dir('src/main/assets')
- rename { 'editor.html' }
-}
-tasks.named('preBuild').configure { dependsOn 'copyEditor' }
