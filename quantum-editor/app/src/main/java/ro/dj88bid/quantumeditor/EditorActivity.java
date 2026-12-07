@@ -33,6 +33,7 @@ public class EditorActivity extends Activity {
  else Toast.makeText(this,"Export extern indisponibil",Toast.LENGTH_SHORT).show();
  });
  web.addJavascriptInterface(new Object(){@JavascriptInterface public void save(String data){runOnUiThread(()->saveData(data));}},"EditorExport");
+ web.addJavascriptInterface(new SmartAndroid(this),"SmartAndroid");
  setContentView(web);web.loadUrl("file:///android_asset/editor.html");
  }
  private void saveData(String data){if(data==null||!data.startsWith("data:")||!data.contains(";base64,"))return;pendingDownload=data;Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/octet-stream").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,"DJ88-theme.json");startActivityForResult(i,11);}
