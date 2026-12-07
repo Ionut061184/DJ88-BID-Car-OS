@@ -1,0 +1,13 @@
+plugins { id 'com.android.application' version '8.6.1' }
+android {
+ namespace 'ro.dj88bid.quantumeditor'
+ compileSdk 35
+ defaultConfig { applicationId 'ro.dj88bid.quantumeditor'; minSdk 23; targetSdk 28; versionCode 1; versionName '1.0' }
+ sourceSets { main { assets.srcDirs = ['src/main/assets'] } }
+}
+tasks.register('copyEditor', Copy) {
+ from rootProject.file('../DJ88_BID_Edit_theme_Quantum_ContainerFixx.html')
+ into layout.projectDirectory.dir('src/main/assets')
+ rename { 'editor.html' }
+}
+tasks.named('preBuild').configure { dependsOn 'copyEditor' }
