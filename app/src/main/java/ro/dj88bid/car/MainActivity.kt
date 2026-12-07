@@ -51,6 +51,7 @@ class MainActivity : Activity() {
             }
         }
         webView.addJavascriptInterface(Bridge(), "BID")
+        webView.addJavascriptInterface(SmartAndroid(this), "SmartAndroid")
         setContentView(webView)
         webView.loadUrl("file:///android_asset/index.html")
         webView.postDelayed({ refreshWeather() }, 1000)
