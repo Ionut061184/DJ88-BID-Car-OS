@@ -1,0 +1,35 @@
+name: Quantum Edit Theme APK
+on:
+  push:
+    branches: [quantum-editor-standalone]
+    paths:
+      - 'quantum-editor/**'
+      - 'DJ88_BID_Edit_theme_Quantum_ContainerFixx.html'
+      - '.github/workflows/quantum-editor.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+      - run: test -s DJ88_BID_Edit_theme_Quantum_ContainerFixx.html && sha256sum DJ88_BID_Edit_theme_Quantum_ContainerFixx.html
+      - run: gradle -p quantum-editor :app:assembleDebug --stacktrace
+      - name: Verify packaged editor is unchanged
+        run: |
+          APK=quantum-editor/app/build/outputs/apk/debug/app-debug.apk
+          unzip -p "$APK" assets/editor.html > /tmp/packaged.html
+          cmp DJ88_BID_Edit_theme_Quantum_ContainerFixx.html /tmp/packaged.html
+          cp "$APK" DJ88-Quantum-EditTheme.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DJ88-Quantum-EditTheme
+          path: DJ88-Quantum-EditTheme.apk
