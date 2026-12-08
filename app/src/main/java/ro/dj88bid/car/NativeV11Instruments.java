@@ -80,8 +80,9 @@ final class NativeV11Instruments {
  private JSONObject read(String name){try(InputStream in=ctx.getAssets().open("v11_native/"+name)){ByteArrayOutputStream o=new ByteArrayOutputStream();byte[] b=new byte[4096];int n;while((n=in.read(b))!=-1)o.write(b,0,n);return new JSONObject(new String(o.toByteArray(),StandardCharsets.UTF_8));}catch(Exception e){return new JSONObject();}}
  private Bitmap bitmap(String key){String name=index.optString(key);if(name.isEmpty()&&key.startsWith("icons/"))name=originals.optString("CLP11/"+key.substring(6));return cache.asset(ctx,name);}
  private JSONArray sourceImages(String id,int theme,int v){JSONObject l=layouts.optJSONObject(theme+":"+id+":"+v);return l==null?null:l.optJSONArray("images");}
- boolean hasSourceArtwork(String id,int theme,int v){JSONArray a=sourceImages(id,theme,v);if(a==null)return false;for(int k=0;k<a.length();k++){JSONObject x=a.optJSONObject(k);if(x!=null&&bitmap("icons/"+x.optString("name"))!=null)return true;}return false;}
+ boolean hasSourceArtwork(String id,int theme,int v){if(id.equals("n_navigation"))return bitmap("icons/map")!=null;JSONArray a=sourceImages(id,theme,v);if(a==null)return false;for(int k=0;k<a.length();k++){JSONObject x=a.optJSONObject(k);if(x!=null&&bitmap("icons/"+x.optString("name"))!=null)return true;}return false;}
  void drawSourcePreview(Canvas c,RectF r,String id,int theme,int v){
+  if(id.equals("n_navigation")){image(c,r,"icons/map",0);return;}
   JSONArray a=sourceImages(id,theme,v);if(a==null)return;
   if(id.equals("d_analog_clock")){for(String tag:new String[]{"analog_face","analog_circle","analog_hours","analog_min","analog_sec"})image(c,r,"icons/"+ref(id,theme,v,tag),0);return;}
   if(id.equals("s_analog_speed")){image(c,r,"icons/"+ref(id,theme,v,"km_speed"),0);image(c,r,"icons/"+ref(id,theme,v,"strelka_speed"),0);return;}
@@ -169,7 +170,7 @@ final class NativeV11Instruments {
  case "o_app":case "o_app_icon":text(c,r,"Alege aplicația",color,.36f);break;
  case "settings":case "o_menu":case "o_mic":if(hasSourceArtwork(id,theme,v))drawSourcePreview(c,r,id,theme,v);else text(c,r,id.equals("settings")?"Setări":id.equals("o_menu")?"Aplicații":"Voce",color,.4f);break;
  case "o_movement":text(c,r,moving()?"Deplasare":stationary()?"Staționare":"GPS —",color,.4f);break;
- case "n_navigation":if(hasSourceArtwork(id,theme,v))drawSourcePreview(c,r,id,theme,v);else text(c,r,"Navigație",color,.42f);break;
+ case "n_navigation":drawSourcePreview(c,r,id,theme,v);break;
  case "n_sputnik":text(c,r,satellites>=0&&android.os.SystemClock.elapsedRealtime()-satelliteAt<=5000?usedSatellites+" / "+satellites+" GNSS":"GNSS —",color,.37f);break;
  case "n_address":text(c,r,weatherFresh()&&!weatherText("address").isEmpty()?weatherText("address"):weatherFresh()&&!weatherText("city").isEmpty()?weatherText("city"):"Adresă —",color,.34f);break;
  case "w_weather":case "sys_weather":{
