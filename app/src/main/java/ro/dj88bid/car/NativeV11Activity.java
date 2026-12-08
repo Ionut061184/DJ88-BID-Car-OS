@@ -815,7 +815,8 @@ public final class NativeV11Activity extends Activity {
     private void checkVideo(){
         if(videoOverlay==null)return;
         if(scene==null||instruments==null||!instruments.stationary()){stopVideo();return;}
-        RectF r=scene.smartBounds(videoConfig);if(r==null){stopVideo();return;}
+        RectF r=scene.smartBounds(videoConfig);
+        videoOverlay.setAlpha(scene.smartOpacity(videoConfig));if(r==null){stopVideo();return;}
         V11AdaptiveLayout.Box b=workspace();
         int x=b.x+Math.round(r.left),y=b.y+Math.round(r.top),w=Math.round(r.width()),h=Math.round(r.height());
         if(w<dp(100)||h<dp(80)){stopVideo();return;}
@@ -852,7 +853,8 @@ public final class NativeV11Activity extends Activity {
     }
     private void checkMap(){
         if(mapOverlay==null)return;
-        RectF r=scene.smartBounds(mapConfig);if(r==null){stopMap();return;}
+        RectF r=scene.smartBounds(mapConfig);
+        mapOverlay.setAlpha(scene.smartOpacity(mapConfig));if(r==null){stopMap();return;}
         V11AdaptiveLayout.Box b=workspace();int x=b.x+Math.round(r.left),y=b.y+Math.round(r.top),w=Math.round(r.width()),h=Math.round(r.height());
         if(w<dp(160)||h<dp(120)){stopMap();return;}
         FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)mapOverlay.getLayoutParams();
@@ -894,6 +896,7 @@ public final class NativeV11Activity extends Activity {
     private void checkWidget(){
         if(widgetOverlay==null)return;
         RectF r=scene.smartBounds(widgetConfig);
+        widgetOverlay.setAlpha(scene.smartOpacity(widgetConfig));
         if(r==null||!instruments.stationary()){stopWidget();return;}
         V11AdaptiveLayout.Box b=workspace();int x=b.x+Math.round(r.left),y=b.y+Math.round(r.top),w=Math.round(r.width()),h=Math.round(r.height());
         if(w<dp(100)||h<dp(80)){stopWidget();return;}
