@@ -6,6 +6,7 @@ on:
     paths:
       - 'app/src/main/java/ro/dj88bid/car/NativeV11*.java'
       - 'app/src/main/java/ro/dj88bid/car/V11AdaptiveLayout.java'
+      - 'app/src/main/java/ro/dj88bid/car/V11ContentPosition.java'
       - 'tests/v11-local/**'
       - 'tools/extract_v11_native.py'
       - '.github/workflows/v11-native-parity.yml'
@@ -25,6 +26,8 @@ jobs:
           mkdir -p /tmp/v11-tests
           javac -d /tmp/v11-tests app/src/main/java/ro/dj88bid/car/V11AdaptiveLayout.java tests/v11-local/ro/dj88bid/car/V11AdaptiveLayoutTest.java
           java -cp /tmp/v11-tests ro.dj88bid.car.V11AdaptiveLayoutTest
+          javac -d /tmp/v11-tests app/src/main/java/ro/dj88bid/car/V11ContentPosition.java tests/v11-local/ro/dj88bid/car/V11ContentPositionTest.java
+          java -cp /tmp/v11-tests ro.dj88bid.car.V11ContentPositionTest
       - name: Install SVG rasterizer
         run: python3 -m pip install cairosvg
       - name: Extract byte-identical V11 source assets
