@@ -91,12 +91,15 @@ public final class NativeV11Canvas extends View {
     @Override protected void onDraw(Canvas c){super.onDraw(c);
         drawBackground(c);
         for(int i=0;i<boxes().length();i++){JSONObject b=boxes().optJSONObject(i);RectF r=rect(b);
-            if(!b.optString("style","none").equals("none")){
+            JSONObject advanced=b.optJSONObject("bidShape");Path outline=advanced==null?null:NativeV11Shape.outline(r,advanced);
+            if(advanced!=null)NativeV11Shape.surface(c,r,advanced,outline,getResources().getDisplayMetrics().density);
+            if(advanced==null&&!b.optString("style","none").equals("none")){
                 p.setStyle(Paint.Style.FILL);p.setColor(resolvedColor("widget"));
                 if(b.optString("style").equals("round"))c.drawOval(r,p);
                 else if(b.optString("style").equals("soft"))c.drawRoundRect(r,dp(18),dp(18),p);
                 else c.drawRect(r,p);
             }
+            c.save();if(advanced!=null&&advanced.optBoolean("clip",true))c.clipPath(outline);
             JSONObject smart=b.optJSONObject("smart");
             if(smart!=null){
                 p.setStyle(Paint.Style.FILL);p.setColor(0xc0182028);c.drawRoundRect(r,dp(9),dp(9),p);
@@ -108,13 +111,15 @@ public final class NativeV11Canvas extends View {
             }
             JSONArray layers=activeLayers(b);
             for(int li=0;li<layers.length();li++){JSONObject l=layers.optJSONObject(li);if(l==null)continue;String show=l.optString("show","none");if(preview&&!eventMatches(show))continue;RectF lr=layerRect(r,l);c.saveLayerAlpha(lr,Math.round((float)l.optDouble("opacity",1)*255));
-            if(NativeV11Instruments.supports(l.optString("kind")))instruments.draw(c,lr,l.optString("kind"),theme(),l.optInt("variant"),resolvedColor("text"));
+            if(NativeV11Instruments.supports(l.optString("kind")))instruments.draw(c,lr,l.optString("kind"),theme(),l.optInt("variant"),l.optInt("color",resolvedColor("text")));
+            drawDecoration(c,lr,l);
             if(l.optString("kind").equals("diamond"))art.draw(c,lr,l.optString("preset"),l.optInt("glass",72),l.optInt("rim",100),false);
             if(l.optString("kind").equals("text")){
                 c.save();c.clipRect(lr);p.setColor(l.optInt("color",resolvedColor("text")));p.setStyle(Paint.Style.FILL);p.setTextAlign(Paint.Align.CENTER);p.setTypeface(Typeface.create(l.optString("fontFamily","sans-serif"),Typeface.NORMAL));p.setTextSize(Math.max(dp(7),lr.height()*(float)l.optDouble("font",30)/100f));String text=l.optString("text");while(p.measureText(text)>lr.width()*.96f&&p.getTextSize()>dp(7))p.setTextSize(p.getTextSize()-1);c.drawText(text,lr.centerX(),lr.centerY()-(p.ascent()+p.descent())/2,p);c.restore();
             }
             c.restore();}
-            if(b==selected&&!preview){p.setColor(0xff5be2ef);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(dp(1.5f));c.drawRect(r,p);p.setColor(0xffed281c);p.setStrokeWidth(dp(2));float d=dp(5);for(float x:new float[]{r.left,r.right})for(float y:new float[]{r.top,r.bottom})c.drawRect(x-d,y-d,x+d,y+d,p);}
+            c.restore();if(advanced!=null)NativeV11Shape.stroke(c,advanced,outline,getResources().getDisplayMetrics().density);
+            if(b==selected&&!preview){p.setColor(0xff65eaff);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(dp(1));for(float x:new float[]{r.left,r.right})for(float y:new float[]{r.top,r.bottom})c.drawCircle(x,y,dp(3.5f),p);p.setStyle(Paint.Style.FILL);}
         }
     }
     private static float clamp(float x,float min,float max){return Math.max(min,Math.min(max,x));}
@@ -209,7 +214,7 @@ public final class NativeV11Canvas extends View {
     public void setColorValue(String key,String field,int value){JSONObject item=colorItem(key);if(item==null)return;if(field.equals("hue"))set(item,"rgb",Color.HSVToColor(new float[]{(360-value)%360,1,1}));else if(field.equals("alpha")||field.equals("light"))set(item,field,Math.max(0,Math.min(100,value)));changed();}
     public int resolvedColor(String key){JSONObject item=colorItem(key);int rgb=item.optInt("rgb");float f=item.optInt("light",100)/100f;return Color.argb(Math.round(item.optInt("alpha",100)*2.55f),Math.round(Color.red(rgb)*f),Math.round(Color.green(rgb)*f),Math.round(Color.blue(rgb)*f));}
     public void selectWallpaper(String key){snapshot();set(current(),"wallpaper",key);changed();}
-    public void setBoxStyle(String style){if(selected==null)return;snapshot();set(selected,"style",style);changed();}
+    public void setBoxStyle(String style){if(selected==null)return;snapshot();selected.remove("bidShape");set(selected,"style",style);changed();}
     private Bitmap facadeForToolbar;
     private void drawBackground(Canvas canvas){
         String key=current().optString("wallpaper","official");
@@ -266,4 +271,31 @@ public final class NativeV11Canvas extends View {
             }
         }
     }
+
+    public static boolean decorative(String kind){return java.util.Arrays.asList("shape","hline","vline","animation","o_animation").contains(kind);}
+    private void drawDecoration(Canvas canvas,RectF r,JSONObject l){
+        String kind=l.optString("kind");if(!decorative(kind))return;
+        Paint paint=new Paint(3);paint.setColor(l.optInt("color",resolvedColor("accent")));
+        if(kind.equals("shape")){RectF inner=new RectF(r);inner.inset(r.width()*.05f,r.height()*.05f);canvas.drawRoundRect(inner,inner.width()*.09f,inner.height()*.09f,paint);}
+        else if(kind.equals("hline")||kind.equals("vline")){paint.setColor(l.optInt("color",resolvedColor("text")));float thick=dp(2)/2;if(kind.equals("hline"))canvas.drawRect(r.left+r.width()*.025f,r.centerY()-thick,r.right-r.width()*.025f,r.centerY()+thick,paint);else canvas.drawRect(r.centerX()-thick,r.top+r.height()*.025f,r.centerX()+thick,r.bottom-r.height()*.025f,paint);}
+        else { // V11's original decorative bars, not an audio signal.
+            float w=r.width()*.9f/20f,base=r.top+r.height()*.875f;int v=l.optInt("variant");
+            for(int j=0;j<20;j++){float x=r.left+r.width()*.05f+j*w,h=r.height()*.75f*(15+((j*37+v*13)%85))/100f;canvas.drawRoundRect(new RectF(x,base-h,x+Math.max(1,w-dp(3)),base),dp(2),dp(2),paint);}
+        }
+    }
+    public JSONObject shapeDraft(){
+        JSONObject s=selected==null?null:selected.optJSONObject("bidShape");
+        if(s!=null)return parse(s.toString());
+        s=NativeV11Shape.defaults();
+        if(selected!=null){String style=selected.optString("style","none");set(s,"preset",style.equals("round")?"round":style.equals("soft")?"soft":"rect");set(s,"fill",style.equals("none")?"transparent":"solid");set(s,"color",String.format(java.util.Locale.ROOT,"#%06x",resolvedColor("widget")&0xffffff));set(s,"alpha",Math.round(Color.alpha(resolvedColor("widget"))*100f/255));}
+        return s;
+    }
+    public void applyShape(JSONObject s,boolean create){
+        if(!create&&selected==null)return;if(create&&boxes().length()>=150)return;
+        snapshot();
+        if(create){JSONObject b=new JSONObject();set(b,"kind","container");set(b,"x",37.5);set(b,"y",37.5);set(b,"w",25);set(b,"h",25);boxes().put(b);selected=b;layerIndex=0;}
+        set(selected,"bidShape",parse(s.toString()));preview=false;changed();
+    }
+    public int individualColor(){JSONObject l=layer();return l==null?resolvedColor("text"):l.optInt("color",resolvedColor("text"));}
+    public void setIndividualColor(int color){if(layer()==null)return;snapshot();set(layer(),"color",color);changed();}
 }

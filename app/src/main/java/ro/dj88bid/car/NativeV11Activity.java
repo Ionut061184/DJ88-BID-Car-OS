@@ -162,7 +162,7 @@ public final class NativeV11Activity extends Activity {
             int count=Math.max(1,counts==null?1:counts.optInt(scene.theme()-1,1));
             for(int j=0;j<count;j++){
                 final int variant=j;
-                boolean supported=id.equals("text")||NativeV11Instruments.supports(id);
+                boolean supported=id.equals("text")||NativeV11Canvas.decorative(id)||NativeV11Instruments.supports(id);
                 final int theme=scene.theme();
                 Bitmap preview=art.original("previews/"+id+":"+variant,true);
                 View image;
@@ -231,6 +231,7 @@ public final class NativeV11Activity extends Activity {
     }
     private void showProperties(){
         newPanel();addRow("Container standard",()->{scene.add("container",0);closePanel();});
+        addRow("＋ Container · Forme BID avansate",()->showShapeEditor(true,NativeV11Shape.defaults()));
         addRow("＋ Smart Container",()->showSmartConfig(false));
         addRow("Diamond",()->{edge="left";diamondGroup="Principale";showDiamond();refreshArrows();});
         if(scene.hasSelection()){
@@ -240,7 +241,8 @@ public final class NativeV11Activity extends Activity {
                 addRow(scene.smart().optBoolean("interactive")?"Mod editare":"Mod interactiv",()->{scene.toggleSmart();showProperties();});
                 addRow("Elimină asocierea",()->confirm("Elimini asocierea aplicației?",()->{scene.clearSmart();showProperties();}));
             }
-            if(scene.isDiamond())addRow("Diamond · Proprietăți",this::showDiamondProperties);
+            textField("Culoare individuală",String.format(java.util.Locale.ROOT,"#%06X",scene.individualColor()&0xffffff),v->{try{scene.setIndividualColor(Color.parseColor(v));}catch(Exception e){notice("Culoare invalidă");}});
+        if(scene.isDiamond())addRow("Diamond · Proprietăți",this::showDiamondProperties);
             else addRow("Text liber",()->{final EditText e=new EditText(this);e.setText(scene.selectedText());new android.app.AlertDialog.Builder(this).setTitle("Text liber").setView(e).setNegativeButton("Cancel",null).setPositiveButton("OK",(d,w)->{scene.editText(e.getText().toString());closePanel();}).show();});
             addRow("Șterge",()->confirm("Ștergi containerul selectat?",()->{scene.delete();closePanel();}));
         }
@@ -248,6 +250,7 @@ public final class NativeV11Activity extends Activity {
             addRow("Layers widget",this::showLayers);
             addRow("Proprietăți strat / grup · BID",this::showLayerProperties);
             addRow("Background widgets",this::showBoxStyles);
+            addRow("Formă container",()->showShapeEditor(false,scene.shapeDraft()));
         }
     }
 
@@ -404,7 +407,7 @@ public final class NativeV11Activity extends Activity {
         addRow("BID original",()->{scene.selectWallpaper("official");closePanel();});
     }
     private void showBoxStyles(){
-        newPanel();for(String style:new String[]{"none","solid","soft","round"}){String label=style.substring(0,1).toUpperCase()+style.substring(1);addRow(label,()->{scene.setBoxStyle(style);closePanel();});}
+        newPanel();addRow("Forme BID · avansat",()->showShapeEditor(false,scene.shapeDraft()));for(String style:new String[]{"none","solid","soft","round"}){String label=style.substring(0,1).toUpperCase()+style.substring(1);addRow(label,()->{scene.setBoxStyle(style);closePanel();});}
     }
 
     private static final String[] EVENTS={"none","stop","move","day","night","song","weather","notification"};
@@ -554,5 +557,42 @@ public final class NativeV11Activity extends Activity {
             addRow(label,()->{instruments.choosePlayer(pkg);closePanel();});
         }
         addRow("Acces media Android",this::requestMediaAccess);
+    }
+
+    private static void shapePut(JSONObject o,String k,Object v){try{o.put(k,v);}catch(JSONException e){throw new IllegalStateException(e);}}
+    private void showShapeEditor(boolean create,JSONObject draft){
+        newPanel();addRow("Forme BID · avansat",null);
+        View sample=new View(this){@Override protected void onDraw(Canvas c){RectF r=new RectF(dp(6),dp(6),getWidth()-dp(6),getHeight()-dp(6));Path path=NativeV11Shape.outline(r,draft);NativeV11Shape.surface(c,r,draft,path,getResources().getDisplayMetrics().density);NativeV11Shape.stroke(c,draft,path,getResources().getDisplayMetrics().density);}};
+        rows.addView(sample,new LinearLayout.LayoutParams(-1,dp(80)));
+        String[] ids={"rect","square","round","soft","pill","left","right","top","bottom","custom"};
+        String[] labels={"Dreptunghi","Pătrat","Cerc / oval","Colțuri rotunjite","Capsulă","Semirotund stânga","Semirotund dreapta","Semirotund sus","Semirotund jos","Colțuri individuale"};
+        addRow("Formă · "+draft.optString("preset"),()->new android.app.AlertDialog.Builder(this).setTitle("Formă").setItems(labels,(dlg,n)->{shapePut(draft,"preset",ids[n]);showShapeEditor(create,draft);}).show());
+        String[] fills={"transparent","solid","gradient"},fillNames={"Transparent","Culoare","Gradient"};
+        addRow("Umplere · "+draft.optString("fill"),()->new android.app.AlertDialog.Builder(this).setTitle("Umplere").setItems(fillNames,(dlg,n)->{shapePut(draft,"fill",fills[n]);showShapeEditor(create,draft);}).show());
+        for(String key:new String[]{"color","color2","stroke"}){
+            String label=key.equals("color")?"Culoare fundal":key.equals("color2")?"Culoare gradient":"Culoare contur";
+            addRow(label+" · "+draft.optString(key),()->{EditText input=new EditText(this);input.setText(draft.optString(key));new android.app.AlertDialog.Builder(this).setTitle(label).setView(input).setNegativeButton("Cancel",null).setPositiveButton("OK",(dlg,n)->{try{Color.parseColor(input.getText().toString());shapePut(draft,key,input.getText().toString());showShapeEditor(create,draft);}catch(Exception e){notice("Culoare invalidă");}}).show();});
+        }
+        for(String key:new String[]{"angle","alpha","strokeWidth","strokeAlpha"}){
+            int max=key.equals("angle")?360:key.equals("strokeWidth")?20:100;
+            String label=key.equals("angle")?"Unghi gradient":key.equals("alpha")?"Opacitate fundal (%)":key.equals("strokeWidth")?"Grosime contur (px)":"Opacitate contur (%)";
+            shapeSlider(label,max,draft.optInt(key),v->{shapePut(draft,key,v);sample.invalidate();});
+        }
+        if(draft.optString("preset").equals("custom")){
+            String[] corners={"Stânga sus","Dreapta sus","Dreapta jos","Stânga jos"};JSONArray values=draft.optJSONArray("corners");
+            for(int k=0;k<4;k++){final int index=k;shapeSlider(corners[k]+" (%)",100,values.optInt(k,20),v->{try{values.put(index,v);sample.invalidate();}catch(JSONException ex){throw new IllegalStateException(ex);}});}
+        }
+        for(String key:new String[]{"clip","shadow"}){
+            CheckBox check=new CheckBox(this);check.setText(key.equals("clip")?"Decupează conținutul după formă":"Umbră");check.setTextColor(Color.WHITE);check.setChecked(draft.optBoolean(key));rows.addView(check);check.setOnCheckedChangeListener((v,on)->{shapePut(draft,key,on);sample.invalidate();});
+        }
+        addRow("Importă imagine originală · neportat",null);
+        addRow("Revino la setările inițiale",()->showShapeEditor(create,create?NativeV11Shape.defaults():scene.shapeDraft()));
+        addRow("Cancel",this::closePanel);
+        addRow(create?"Creează container":"Aplică forma",()->{scene.applyShape(draft,create);closePanel();});
+    }
+    private void shapeSlider(String label,int max,int value,java.util.function.IntConsumer setter){
+        TextView title=new TextView(this);title.setTextColor(Color.WHITE);title.setText(label+" · "+value);rows.addView(title);
+        SeekBar slider=new SeekBar(this);slider.setMax(max);slider.setProgress(value);rows.addView(slider);
+        slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onStartTrackingTouch(SeekBar s){}public void onStopTrackingTouch(SeekBar s){}public void onProgressChanged(SeekBar s,int p,boolean user){if(user){setter.accept(p);title.setText(label+" · "+p);}}});
     }
 }

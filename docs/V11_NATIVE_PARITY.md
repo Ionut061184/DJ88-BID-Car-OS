@@ -40,3 +40,6 @@ Selector Home Screen theme / Theme One, Two, Three, confirmare, salvare și Undo
 
 ## Lot 10 — conectare module 8B
 Editorul utilizează V11AndroidMedia, V11AndroidSystem și V11TripMetrics. 21 tipuri suplimentare de widgeturi activate în catalog: 11 media, 6 statistici GPS de sesiune, 4 sistem. Polling numai în foreground; comenzi la tap în preview, seek prin fracție, selector player și acces media explicit. Date GPS lipsă nu sunt simulate, traseul nu este stocat. Evenimente GPS stop/move și schimbare melodie conectate. Interfața Audio Player completă, stilurile originale de progres, control direct luminozitate/WiFi/Bluetooth, egalizator, vizualizator, CPU, statistici accelerație și validarea Android rămân restante. Setările sistemului se deschid prin intenții publice. Compilarea rămâne manuală.
+
+## Lot 11A — forme avansate și elemente decorative
+Portare a celor 10 preseturi bid19, colțuri eliptice individuale cu normalizarea suprapunerilor CSS, gradient, culori, opacități, contur, decupare, umbră aproximativă și previzualizare. Formă, linii și bare decorative V11; culoare individuală și mânere circulare fine, fără contur permanent. Test JVM adăugat pentru geometrie. Import imagine în formă, forme Diamond parametrice, animații reale, editorul complet al straturilor și verificarea vizuală rămân incomplete. Nicio compilare automată.
