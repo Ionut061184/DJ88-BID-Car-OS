@@ -1,6 +1,13 @@
 name: V11 native parity (test only)
 on:
   workflow_dispatch:
+  push:
+    branches: [edit-theme-v11-native-parity]
+    paths:
+      - 'app/src/main/java/ro/dj88bid/car/NativeV11*.java'
+      - 'app/src/main/java/ro/dj88bid/car/V11AdaptiveLayout.java'
+      - 'tests/v11-local/**'
+      - '.github/workflows/v11-native-parity.yml'
 permissions:
   contents: read
 jobs:
@@ -12,6 +19,11 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - name: Verify full viewport and toolbar geometry
+        run: |
+          mkdir -p /tmp/v11-tests
+          javac -d /tmp/v11-tests app/src/main/java/ro/dj88bid/car/V11AdaptiveLayout.java tests/v11-local/ro/dj88bid/car/V11AdaptiveLayoutTest.java
+          java -cp /tmp/v11-tests ro.dj88bid.car.V11AdaptiveLayoutTest
       - name: Install SVG rasterizer
         run: python3 -m pip install cairosvg
       - name: Extract byte-identical V11 source assets
@@ -59,9 +71,9 @@ jobs:
               for name,expected in manifest.items():
                   assert hashlib.sha256(apk.read("assets/v11_native/"+name)).hexdigest()==expected,name
           PY
-          cp "$APK" dist/DJ88-V11-native-stage7-TEST.apk
+          cp "$APK" dist/DJ88-V11-native-visual-fix-TEST.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: V11-native-stage7-TEST-not-final
+          name: V11-native-visual-fix-TEST-not-final
           path: dist/*
           if-no-files-found: error
