@@ -604,7 +604,16 @@ public final class NativeV11Activity extends Activity {
             shapeSlider("Direcția luminii (°)",360,draft.optInt("lightAngle",135),v->{shapePut(draft,"lightAngle",v);sample.invalidate();});
             shapeSlider("Relief margine (%)",100,draft.optInt("depth",35),v->{shapePut(draft,"depth",v);sample.invalidate();});
             CheckBox ggx=new CheckBox(this);ggx.setText("Iluminare GGX · experimental");ggx.setTextColor(Color.WHITE);ggx.setChecked(draft.optBoolean("experimentalGGX",false));rows.addView(ggx);
-            ggx.setOnCheckedChangeListener((v,on)->{shapePut(draft,"experimentalGGX",on);sample.invalidate();});
+            ggx.setOnCheckedChangeListener((v,on)->{shapePut(draft,"experimentalGGX",on);showShapeEditor(create,draft);});
+            if(draft.optBoolean("experimentalGGX",false)){
+                shapeSlider("Iluminare ambientală (%)",100,draft.optInt("ambient",25),v->{shapePut(draft,"ambient",v);sample.invalidate();});
+                shapeSlider("Expunere (0–80; 40 = 0 EV)",80,draft.optInt("exposure",40),v->{shapePut(draft,"exposure",v);sample.invalidate();});
+                if(draft.optString("material").equals("glass")){
+                    shapeSlider("Indice optic (0–100; 1,00–2,00)",100,draft.optInt("ior",50),v->{shapePut(draft,"ior",v);sample.invalidate();});
+                    shapeSlider("Absorbție optică (%)",100,draft.optInt("absorption",20),v->{shapePut(draft,"absorption",v);sample.invalidate();});
+                    shapeSlider("Grosime optică (%)",100,draft.optInt("opticalDepth",50),v->{shapePut(draft,"opticalDepth",v);sample.invalidate();});
+                }
+            }
         }
         for(String key:new String[]{"color","color2","stroke"}){
             String label=key.equals("color")?"Culoare fundal":key.equals("color2")?"Culoare gradient":"Culoare contur";

@@ -4,6 +4,26 @@ import org.json.JSONObject;
 
 /** Optional resolution-independent 2D material approximation; not a PBR renderer. */
 final class NativeV11Materials {
+    private static final android.util.LruCache<String,int[]> LUT=new android.util.LruCache<>(64);
+    private static int clamp(int x,int lo,int hi){return Math.max(lo,Math.min(hi,x));}
+    private static int[] stops(String material,JSONObject shape){
+        int rough=clamp(shape.optInt("roughness",35),4,100),reflection=clamp(shape.optInt("reflection",65),0,100);
+        int ambient=clamp(shape.optInt("ambient",25),0,100),exposure=clamp(shape.optInt("exposure",40),0,80);
+        int ior=clamp(shape.optInt("ior",50),0,100),absorb=clamp(shape.optInt("absorption",20),0,100),depth=clamp(shape.optInt("opticalDepth",50),0,100);
+        String key=material+":"+rough+":"+reflection+":"+ambient+":"+exposure+":"+ior+":"+absorb+":"+depth;
+        int[] found=LUT.get(key);if(found!=null)return found;
+        int base=material.equals("glass")?0x90465d70:material.equals("titanium")?0xff58636d:0xffc7cfd5;
+        boolean glass=material.equals("glass");double metal=glass?0:1;
+        int[] stops=new int[65];for(int j=0;j<stops.length;j++){
+            double t=j/(double)(stops.length-1);
+            int alpha=glass?V11Optics.opacity(t,1+ior/100.0,absorb/25.0,depth/50.0):255;
+            stops[j]=Color.argb(alpha,
+                V11Optics.channel(Color.red(base),t,rough/100.0,metal,reflection/100.0,ambient/100.0,(exposure-40)/10.0),
+                V11Optics.channel(Color.green(base),t,rough/100.0,metal,reflection/100.0,ambient/100.0,(exposure-40)/10.0),
+                V11Optics.channel(Color.blue(base),t,rough/100.0,metal,reflection/100.0,ambient/100.0,(exposure-40)/10.0));
+        }
+        LUT.put(key,stops);return stops;
+    }
     static boolean draw(Canvas c,RectF r,Path path,JSONObject shape){
         String material=shape.optString("material","original");
         if(!material.equals("glass")&&!material.equals("titanium")&&!material.equals("metal"))return false;
@@ -27,12 +47,7 @@ final class NativeV11Materials {
         float bevel=(float)V11Lighting.bevel(shape.optDouble("depth",35)/100,r.width(),r.height());
         c.save();c.clipPath(path);
         if(shape.optBoolean("experimentalGGX",false)){
-            int base=material.equals("glass")?0x90465d70:material.equals("titanium")?0xff58636d:0xffc7cfd5;
-            double metal=material.equals("glass")?0:1;
-            int[] stops=new int[65];for(int j=0;j<stops.length;j++){
-                double t=j/(double)(stops.length-1);
-                stops[j]=Color.argb(Color.alpha(base),V11Brdf.channel(Color.red(base),t,rough,metal,strength),V11Brdf.channel(Color.green(base),t,rough,metal,strength),V11Brdf.channel(Color.blue(base),t,rough,metal,strength));
-            }
+            int[] stops=stops(material,shape);
             p.setShader(new LinearGradient(lx,ly,rx,ry,stops,null,Shader.TileMode.CLAMP));p.setAlpha(opacity);c.drawRect(r,p);
         }else{
             p.setShader(new LinearGradient(lx,ly,rx,ry,colors,new float[]{0,.25f,.72f,1},Shader.TileMode.CLAMP));p.setAlpha(opacity);c.drawRect(r,p);
