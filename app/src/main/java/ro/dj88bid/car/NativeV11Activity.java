@@ -45,7 +45,7 @@ public final class NativeV11Activity extends Activity {
         root.addView(artwork,new FrameLayout.LayoutParams(-1,-1));
         art=new NativeV11Art(this);
         try{diamondModels=art.readModels();}catch(Exception e){notice("Catalog Diamond indisponibil");finish();return;}
-        scene=new NativeV11Canvas(this,()->closePanel(),art);
+        scene=new NativeV11Canvas(this,()->closePanel(),art,this::runNativeAction);
         root.addView(scene,new FrameLayout.LayoutParams(-1,-1));
         scene.loadSaved();
         hot("Undo",()->scene.undo(),true);
@@ -132,6 +132,7 @@ public final class NativeV11Activity extends Activity {
     private void showCategories(){
         newPanel();Iterator<String> it=catalog.keys();while(it.hasNext()){String k=it.next();addRow(k,()->showTypes(k));}
         addRow("Diamond",()->{diamondGroup="Principale";showDiamond();});
+        addRow("＋ Smart Container",()->showSmartConfig(false));
     }
     private void showTypes(String key){
         newPanel();addRow("‹ Înapoi",this::showCategories);addRow(key,null);
@@ -153,6 +154,7 @@ public final class NativeV11Activity extends Activity {
         newPanel();addRow("Ecran complet / Ieșire fullscreen",()->{full=!full;applyFullscreen();closePanel();});
         addRow("Catalog widgeturi",()->{closePanel();edge="left";showCategories();refreshArrows();});
         addRow("Straturi și grupuri",()->{closePanel();edge="right";showProperties();refreshArrows();});
+        addRow("＋ Smart Container",()->showSmartConfig(false));
         addRow("Culori",this::showColors);
         addRow("Fundaluri",this::showWallpapers);
         addRow("Pagini",()->{closePanel();edge="bottom";showPages();refreshArrows();});
@@ -182,8 +184,15 @@ public final class NativeV11Activity extends Activity {
     }
     private void showProperties(){
         newPanel();addRow("Container standard",()->{scene.add("container",0);closePanel();});
+        addRow("＋ Smart Container",()->showSmartConfig(false));
         addRow("Diamond",()->{edge="left";diamondGroup="Principale";showDiamond();refreshArrows();});
         if(scene.hasSelection()){
+            addRow("Aplicații instalate",()->showInstalled(true,false));
+            addRow("Adresă URL / YouTube",()->showYoutube(true));
+            if(scene.smart()!=null){addRow("Smart Container · configurare",()->showSmartConfig(true));
+                addRow(scene.smart().optBoolean("interactive")?"Mod editare":"Mod interactiv",()->{scene.toggleSmart();showProperties();});
+                addRow("Elimină asocierea",()->confirm("Elimini asocierea aplicației?",()->{scene.clearSmart();showProperties();}));
+            }
             if(scene.isDiamond())addRow("Diamond · Proprietăți",this::showDiamondProperties);
             else addRow("Text liber",()->{final EditText e=new EditText(this);e.setText(scene.selectedText());new android.app.AlertDialog.Builder(this).setTitle("Text liber").setView(e).setNegativeButton("Cancel",null).setPositiveButton("OK",(d,w)->{scene.editText(e.getText().toString());closePanel();}).show();});
             addRow("Șterge",()->confirm("Ștergi containerul selectat?",()->{scene.delete();closePanel();}));
@@ -289,9 +298,9 @@ public final class NativeV11Activity extends Activity {
         }
         addRow("Font",()->new android.app.AlertDialog.Builder(this).setTitle("Font").setItems(new String[]{"system-ui","serif","monospace","sans-serif"},(d,i)->{scene.setLayerString("fontFamily",new String[]{"sans-serif","serif","monospace","sans-serif"}[i]);showLayerProperties();}).show());
         if(scene.isDiamond())addRow("Diamond · Proprietăți",this::showDiamondProperties);
-        addRow("Activare grup la eveniment — neportată",null);
-        addRow("Show the widget when — neportată",null);
-        addRow("Choose what to launch — neportată",null);
+        addRow("Activare grup la eveniment · "+scene.groupEvent(),()->showEvents(true));
+        addRow("Show the widget when · "+scene.layerString("show","none"),()->showEvents(false));
+        addRow("Choose what to launch · "+scene.layerString("action","Empty"),this::showActions);
         addRow("OK",this::closePanel);
     }
 
@@ -339,5 +348,105 @@ public final class NativeV11Activity extends Activity {
     }
     private void showBoxStyles(){
         newPanel();for(String style:new String[]{"none","solid","soft","round"}){String label=style.substring(0,1).toUpperCase()+style.substring(1);addRow(label,()->{scene.setBoxStyle(style);closePanel();});}
+    }
+
+    private static final String[] EVENTS={"none","stop","move","day","night","song","weather","notification"};
+    private static final String[] EVENT_LABELS={"Oricând / dezactivat","Staționare","Deplasare","Zi","Noapte","Schimbare melodie","Schimbare vreme","Notificare"};
+    private void showEvents(boolean group){
+        newPanel();addRow("‹",this::showLayerProperties);
+        addRow(group?"Activare grup la eveniment":"Show the widget when",null);
+        for(int i=0;i<EVENTS.length;i++){final String key=EVENTS[i];boolean supported=key.equals("none")||key.equals("day")||key.equals("night");
+            addRow(EVENT_LABELS[i]+(supported?"":" · semnal indisponibil"),supported?()->{if(group)scene.setGroupEvent(key);else scene.setLayerString("show",key);showLayerProperties();}:null);}
+    }
+    private void showActions(){
+        newPanel();addRow("Choose what to launch when you click on the widget",null);
+        for(String action:new String[]{"Empty","Screensaver","Battery statistics","Player used","Your application","Shortcut"}){
+            if(action.equals("Your application"))addRow(action,()->showInstalled(false,true));
+            else if(action.equals("Player used")||action.equals("Shortcut"))addRow(action+" · încă neportat",null);
+            else addRow(action,()->{scene.assignAction(action,"","");showLayerProperties();});
+        }
+        addRow("Replace an element in the widget",()->chooseLayerType(true));
+        addRow("‹",this::showLayerProperties);
+    }
+    private void showSmartConfig(boolean existing){
+        edge="right";newPanel();addRow("Smart Container · Aplicații interactive",null);
+        addRow("Alege aplicația Android",()->showInstalled(existing,false));
+        addRow("Adresă URL / video YouTube",()->showYoutube(existing));
+        addRow("Aplicațiile se deschid extern; integrarea în container necesită suport QF001.",null);
+        addRow("Cancel",this::closePanel);refreshArrows();
+    }
+    private java.util.List<android.content.pm.ResolveInfo> installedApps(){
+        android.content.Intent i=new android.content.Intent(android.content.Intent.ACTION_MAIN).addCategory(android.content.Intent.CATEGORY_LAUNCHER);
+        java.util.List<android.content.pm.ResolveInfo> out=new java.util.ArrayList<>();
+        java.util.HashSet<String> seen=new java.util.HashSet<>();
+        for(android.content.pm.ResolveInfo r:getPackageManager().queryIntentActivities(i,0)){
+            if(r.activityInfo==null||!r.activityInfo.exported||!r.activityInfo.enabled||r.activityInfo.packageName.equals(getPackageName()))continue;
+            String key=r.activityInfo.packageName+"/"+r.activityInfo.name;if(seen.add(key))out.add(r);
+        }
+        java.util.Collections.sort(out,(x,y)->x.loadLabel(getPackageManager()).toString().compareToIgnoreCase(y.loadLabel(getPackageManager()).toString()));return out;
+    }
+    private void showInstalled(boolean existing,boolean layerAction){
+        edge="right";newPanel();addRow("‹ Înapoi",layerAction?this::showActions:()->showSmartConfig(existing));addRow("Aplicații instalate",null);
+        EditText search=new EditText(this);search.setSingleLine(true);search.setHint("Caută aplicația");search.setTextColor(Color.WHITE);search.setHintTextColor(0xffaeb9c4);rows.addView(search);
+        LinearLayout list=new LinearLayout(this);list.setOrientation(LinearLayout.VERTICAL);rows.addView(list,new LinearLayout.LayoutParams(-1,-2));
+        final java.util.List<android.content.pm.ResolveInfo> apps=installedApps();
+        Runnable draw=()->{
+            list.removeAllViews();String query=search.getText().toString().toLowerCase(java.util.Locale.ROOT);
+            for(android.content.pm.ResolveInfo r:apps){
+                String label=r.loadLabel(getPackageManager()).toString(),pkg=r.activityInfo.packageName,key=pkg+"/"+r.activityInfo.name;
+                if(!(label+" "+pkg).toLowerCase(java.util.Locale.ROOT).contains(query))continue;
+                LinearLayout line=new LinearLayout(this);line.setGravity(Gravity.CENTER_VERTICAL);line.setBackground(glass(true));line.setPadding(dp(7),dp(5),dp(7),dp(5));
+                ImageView icon=new ImageView(this);icon.setImageDrawable(r.loadIcon(getPackageManager()));line.addView(icon,new LinearLayout.LayoutParams(dp(34),dp(34)));
+                TextView text=new TextView(this);text.setTextColor(Color.WHITE);text.setText(label);text.setPadding(dp(7),0,0,0);line.addView(text,new LinearLayout.LayoutParams(0,-2,1));
+                line.setOnClickListener(v->{if(layerAction){scene.assignAction("Your application",key,label);showLayerProperties();}else{scene.assignSmart("androidApp",label,key,existing);closePanel();notice("Aplicație atribuită. Rulare externă disponibilă.");}});
+                LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=dp(4);list.addView(line,lp);
+            }
+            if(list.getChildCount()==0){TextView empty=new TextView(this);empty.setTextColor(Color.WHITE);empty.setText("Nu există aplicații disponibile.");list.addView(empty);}
+        };
+        search.addTextChangedListener(new android.text.TextWatcher(){public void beforeTextChanged(CharSequence s,int start,int count,int after){}public void onTextChanged(CharSequence s,int start,int before,int count){draw.run();}public void afterTextChanged(android.text.Editable e){}});
+        draw.run();refreshArrows();
+    }
+    private String youtubeId(String text){
+        text=text.trim();if(text.matches("[A-Za-z0-9_-]{11}"))return text;
+        try{android.net.Uri uri=android.net.Uri.parse(text);String host=uri.getHost(),id=null;if(!"https".equals(uri.getScheme())||host==null)return "";
+            java.util.List<String> seg=uri.getPathSegments();
+            if(host.equals("youtu.be")&&!seg.isEmpty())id=seg.get(0);
+            else if(host.equals("youtube.com")||host.equals("www.youtube.com")||host.equals("m.youtube.com")){
+                id=uri.getQueryParameter("v");if(id==null&&seg.size()>=2&&(seg.get(0).equals("shorts")||seg.get(0).equals("embed")||seg.get(0).equals("live")))id=seg.get(1);
+            }
+            return id!=null&&id.matches("[A-Za-z0-9_-]{11}")?id:"";
+        }catch(Exception e){return "";}
+    }
+    private void showYoutube(boolean existing){
+        EditText input=new EditText(this);input.setSingleLine(true);input.setHint("Link YouTube sau ID video");
+        if(existing&&scene.smart()!=null&&scene.smart().optString("kind").equals("youtube"))input.setText(scene.smart().optString("target"));
+        android.app.AlertDialog dialog=new android.app.AlertDialog.Builder(this).setTitle("Adresă URL / video YouTube").setMessage("Redare externă, numai în staționare.").setView(input).setNegativeButton("Cancel",null).setPositiveButton("Aplică",null).create();
+        dialog.setOnShowListener(v->dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(b->{String id=youtubeId(input.getText().toString());if(id.isEmpty()){input.setError("Link YouTube invalid.");return;}scene.assignSmart("youtube","YouTube",id,existing);dialog.dismiss();closePanel();}));dialog.show();
+    }
+    private void runNativeAction(JSONObject action){
+        String kind=action.optString("kind"),type=action.optString("action","Empty"),target=action.optString("target");
+        if(kind.equals("androidApp")||kind.equals("youtube")||type.equals("Your application")){
+            confirm("Deschizi aplicația externă în staționare?",()->{
+                try{
+                    android.content.Intent intent;
+                    if(kind.equals("youtube")){String id=youtubeId(target);if(id.isEmpty())return;intent=new android.content.Intent(android.content.Intent.ACTION_VIEW,android.net.Uri.parse("https://www.youtube.com/watch?v="+id));}
+                    else{intent=null;for(android.content.pm.ResolveInfo r:installedApps()){String key=r.activityInfo.packageName+"/"+r.activityInfo.name;if(key.equals(target)){intent=new android.content.Intent(android.content.Intent.ACTION_MAIN).addCategory(android.content.Intent.CATEGORY_LAUNCHER).setClassName(r.activityInfo.packageName,r.activityInfo.name);break;}}if(intent==null){notice("Aplicația nu mai este disponibilă.");return;}}
+                    startActivity(intent);
+                }catch(Exception ex){notice("Aplicația nu poate fi deschisă.");}
+            });return;
+        }
+        if(type.equals("Battery statistics")){
+            android.content.Intent battery=registerReceiver(null,new android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED));
+            if(battery==null){notice("Date baterie indisponibile");return;}
+            int level=battery.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL,-1),scale=battery.getIntExtra(android.os.BatteryManager.EXTRA_SCALE,-1);
+            String value=level>=0&&scale>0?Math.round(100f*level/scale)+"%":"Indisponibil";
+            new android.app.AlertDialog.Builder(this).setTitle("Battery statistics").setMessage("Baterie dispozitiv: "+value).setPositiveButton("OK",null).show();
+        }else if(type.equals("Screensaver")){
+            android.app.Dialog dialog=new android.app.Dialog(this,android.R.style.Theme_Black_NoTitleBar_Fullscreen);
+            LinearLayout content=new LinearLayout(this);content.setOrientation(LinearLayout.VERTICAL);content.setGravity(Gravity.CENTER);content.setBackgroundColor(Color.BLACK);
+            TextClock time=new TextClock(this);time.setFormat24Hour("HH:mm");time.setFormat12Hour("hh:mm");time.setTextSize(84);time.setTextColor(Color.WHITE);content.addView(time);
+            TextClock date=new TextClock(this);date.setFormat24Hour("EEEE, d MMMM");date.setFormat12Hour("EEEE, d MMMM");date.setTextColor(Color.LTGRAY);date.setTextSize(22);content.addView(date);
+            content.setOnClickListener(v->dialog.dismiss());dialog.setContentView(content);dialog.show();
+        }
     }
 }

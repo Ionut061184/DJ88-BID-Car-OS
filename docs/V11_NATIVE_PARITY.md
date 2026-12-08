@@ -22,3 +22,6 @@ Model nativ box/groups/active/layers, migrare din schema anterioară, adăugare/
 
 ## Etapa 5 — resurse, culori și fundaluri
 104 resurse originale (61 previzualizări, 6 fundaluri, 37 CLP11) extrase fără recodare, verificare SHA-256 în APK. Miniaturi unde există potrivire exactă tip/variantă. Fundaluri statice selectabile, paletă cu hue/alpha/light, fundaluri de container None/Solid/Soft/Round. Limitări: SVG conservat, fără renderer SVG; Live Wallpaper/Gallery neportate; accentul este stocat dar nu aplicat integral. Panourile și toolbar-ul peste fundalurile alternative sunt provizorii, fără validare pixel 1:1.
+
+## Etapa 6 — aplicații și acțiuni
+Listă Android reală cu pictograme/căutare, asociere componentă lansabilă, Smart Container cu URL YouTube validat, mod editare/interactiv, lansare externă explicită în staționare, acțiuni Screensaver/Battery statistics/Your application, condiții zi/noapte din UI mode. Nu încorporează aplicații externe ori video în container. Stop/move/song/weather/notification și Player used/Shortcut nu sunt conectate; nu se simulează. Nu este paritate V11.

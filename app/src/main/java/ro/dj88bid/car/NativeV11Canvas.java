@@ -15,14 +15,16 @@ public final class NativeV11Canvas extends View {
     private final ArrayDeque<String> undo=new ArrayDeque<>(),redo=new ArrayDeque<>();
     private final SharedPreferences prefs;
     private final Runnable outside;
+    interface ActionHandler { void run(JSONObject action); }
+    private final ActionHandler actions;
     private final NativeV11Art art;
     private String propertyBefore;
     private boolean preview=false,drag=false,resize=false,moved=false;
     private int pointer=-1;
     private float downX,downY,x0,y0,w0,h0;
     private String before;
-    public NativeV11Canvas(Context ctx,Runnable outside,NativeV11Art art){
-        super(ctx);this.outside=outside;this.art=art;prefs=ctx.getSharedPreferences("dj88_v11_native_theme",Context.MODE_PRIVATE);state=fresh();setFocusable(true);
+    public NativeV11Canvas(Context ctx,Runnable outside,NativeV11Art art,ActionHandler actions){
+        super(ctx);this.outside=outside;this.art=art;this.actions=actions;prefs=ctx.getSharedPreferences("dj88_v11_native_theme",Context.MODE_PRIVATE);state=fresh();setFocusable(true);
     }
     private static void set(JSONObject j,String key,Object value){try{j.put(key,value);}catch(JSONException ex){throw new IllegalStateException(ex);}}
     private static JSONObject parse(String s){try{return new JSONObject(s);}catch(Exception ex){return null;}}
@@ -92,8 +94,17 @@ public final class NativeV11Canvas extends View {
                 else if(b.optString("style").equals("soft"))c.drawRoundRect(r,dp(18),dp(18),p);
                 else c.drawRect(r,p);
             }
+            JSONObject smart=b.optJSONObject("smart");
+            if(smart!=null){
+                p.setStyle(Paint.Style.FILL);p.setColor(0xc0182028);c.drawRoundRect(r,dp(9),dp(9),p);
+                p.setColor(0xffeffaff);p.setTextAlign(Paint.Align.CENTER);p.setTextSize(Math.max(dp(9),Math.min(dp(17),r.height()/6)));
+                String label=smart.optString("label","Smart Container");
+                while(p.measureText(label)>r.width()*.9f&&p.getTextSize()>dp(7))p.setTextSize(p.getTextSize()-1);
+                c.save();c.clipRect(r);c.drawText(label,r.centerX(),r.centerY()-dp(4),p);
+                p.setTextSize(dp(10));c.drawText("Deschide aplicația",r.centerX(),r.centerY()+dp(14),p);c.restore();
+            }
             JSONArray layers=activeLayers(b);
-            for(int li=0;li<layers.length();li++){JSONObject l=layers.optJSONObject(li);if(l==null)continue;RectF lr=layerRect(r,l);c.saveLayerAlpha(lr,Math.round((float)l.optDouble("opacity",1)*255));
+            for(int li=0;li<layers.length();li++){JSONObject l=layers.optJSONObject(li);if(l==null)continue;String show=l.optString("show","none");if(preview&&!eventMatches(show))continue;RectF lr=layerRect(r,l);c.saveLayerAlpha(lr,Math.round((float)l.optDouble("opacity",1)*255));
             if(l.optString("kind").equals("diamond"))art.draw(c,lr,l.optString("preset"),l.optInt("glass",72),l.optInt("rim",100),false);
             if(l.optString("kind").equals("text")){
                 c.save();c.clipRect(lr);p.setColor(l.optInt("color",resolvedColor("text")));p.setStyle(Paint.Style.FILL);p.setTextAlign(Paint.Align.CENTER);p.setTypeface(Typeface.create(l.optString("fontFamily","sans-serif"),Typeface.NORMAL));p.setTextSize(Math.max(dp(7),lr.height()*(float)l.optDouble("font",30)/100f));String text=l.optString("text");while(p.measureText(text)>lr.width()*.96f&&p.getTextSize()>dp(7))p.setTextSize(p.getTextSize()-1);c.drawText(text,lr.centerX(),lr.centerY()-(p.ascent()+p.descent())/2,p);c.restore();
@@ -127,7 +138,13 @@ public final class NativeV11Canvas extends View {
         }
         if(action==MotionEvent.ACTION_CANCEL){if(drag&&moved){state=parse(before);deselect();}drag=false;pointer=-1;return true;}
         if(action==MotionEvent.ACTION_UP||(action==MotionEvent.ACTION_POINTER_UP&&e.getPointerId(e.getActionIndex())==pointer)){
-            if(drag&&moved)remember(before);else if(selected==null&&action==MotionEvent.ACTION_UP){float dx=e.getX()-downX,dy=e.getY()-downY;if(Math.abs(dx)>dp(55)&&Math.abs(dx)>Math.abs(dy))goPage(pageIndex()+(dx<0?1:-1));}
+            if(preview&&action==MotionEvent.ACTION_UP){
+                float dx=e.getX()-downX,dy=e.getY()-downY;
+                if(Math.abs(dx)>dp(55)&&Math.abs(dx)>Math.abs(dy))goPage(pageIndex()+(dx<0?1:-1));
+                else if(Math.hypot(dx,dy)<dp(12))runAt(e.getX(),e.getY());
+                pointer=-1;return true;
+            }
+            if(drag&&moved)remember(before);else if(drag&&selected!=null&&!moved&&selected.optJSONObject("smart")!=null&&selected.optJSONObject("smart").optBoolean("interactive")&&action==MotionEvent.ACTION_UP){actions.run(selected.optJSONObject("smart"));}else if(selected==null&&action==MotionEvent.ACTION_UP){float dx=e.getX()-downX,dy=e.getY()-downY;if(Math.abs(dx)>dp(55)&&Math.abs(dx)>Math.abs(dy))goPage(pageIndex()+(dx<0?1:-1));}
             drag=false;pointer=-1;changed();return true;
         }return true;
     }
@@ -144,7 +161,10 @@ public final class NativeV11Canvas extends View {
         g=new JSONArray().put(makeGroup(l));set(b,"groups",g);set(b,"active",0);return g;
     }
     private JSONObject activeGroup(JSONObject b){JSONArray g=groups(b);int i=Math.max(0,Math.min(b.optInt("active"),g.length()-1));return g.optJSONObject(i);}
-    private JSONArray activeLayers(JSONObject b){return activeGroup(b).optJSONArray("layers");}
+    private JSONArray activeLayers(JSONObject b){
+        if(preview){JSONArray g=groups(b);for(int i=0;i<g.length();i++){JSONObject item=g.optJSONObject(i);String ev=item.optString("event","none");if(!ev.equals("none")&&eventMatches(ev))return item.optJSONArray("layers");}}
+        return activeGroup(b).optJSONArray("layers");
+    }
     private JSONObject layer(){if(selected==null)return null;return activeLayers(selected).optJSONObject(layerIndex);}
     private RectF layerRect(RectF r,JSONObject l){float x=(float)l.optDouble("x",0),y=(float)l.optDouble("y",0),w=(float)l.optDouble("w",100),h=(float)l.optDouble("h",100);return new RectF(r.left+r.width()*x/100,r.top+r.height()*y/100,r.left+r.width()*(x+w)/100,r.top+r.height()*(y+h)/100);}
     public int groupCount(){return selected==null?0:groups(selected).length();}
@@ -202,6 +222,34 @@ public final class NativeV11Canvas extends View {
         if(!key.equals("official")||Color.alpha(resolvedColor("wall"))>0){
             if(facadeForToolbar==null)try(java.io.InputStream in=getContext().getAssets().open("v11_native/facade.webp")){facadeForToolbar=BitmapFactory.decodeStream(in);}catch(java.io.IOException ex){}
             if(facadeForToolbar!=null){int top=Math.round(facadeForToolbar.getHeight()*.14f);p.setColor(Color.WHITE);canvas.drawBitmap(facadeForToolbar,new Rect(0,0,facadeForToolbar.getWidth(),top),new RectF(0,0,full.width(),full.height()*.14f),p);}
+        }
+    }
+
+    private boolean eventMatches(String event){
+        if(event.equals("none"))return true;
+        int mode=getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK;
+        if(event.equals("night"))return mode==android.content.res.Configuration.UI_MODE_NIGHT_YES;
+        if(event.equals("day"))return mode==android.content.res.Configuration.UI_MODE_NIGHT_NO;
+        // Never assume a vehicle is stationary when no verified sensor is connected.
+        return false;
+    }
+    public String groupEvent(){return selected==null?"none":activeGroup(selected).optString("event","none");}
+    public void setGroupEvent(String event){if(selected==null)return;snapshot();set(activeGroup(selected),"event",event);changed();}
+    public JSONObject smart(){return selected==null?null:selected.optJSONObject("smart");}
+    public void assignSmart(String kind,String label,String target,boolean existing){
+        if(existing&&selected==null)return;
+        if(!existing&&boxes().length()>=150)return;
+        snapshot();
+        if(!existing){JSONObject b=new JSONObject();set(b,"kind","container");set(b,"x",20);set(b,"y",20);set(b,"w",60);set(b,"h",60);set(b,"style","none");boxes().put(b);selected=b;layerIndex=0;}
+        JSONObject config=new JSONObject();set(config,"kind",kind);set(config,"label",label);set(config,"target",target);set(config,"interactive",false);set(selected,"smart",config);preview=false;changed();
+    }
+    public void toggleSmart(){JSONObject s=smart();if(s==null)return;snapshot();set(s,"interactive",!s.optBoolean("interactive"));changed();}
+    public void clearSmart(){if(smart()==null)return;snapshot();selected.remove("smart");changed();}
+    public void assignAction(String action,String target,String label){if(layer()==null)return;snapshot();set(layer(),"action",action);set(layer(),"target",target);set(layer(),"actionLabel",label);changed();}
+    private void runAt(float x,float y){
+        for(int i=boxes().length()-1;i>=0;i--){JSONObject b=boxes().optJSONObject(i);RectF r=rect(b);if(!r.contains(x,y))continue;
+            JSONObject smart=b.optJSONObject("smart");if(smart!=null){actions.run(smart);return;}
+            JSONArray layers=activeLayers(b);for(int j=layers.length()-1;j>=0;j--){JSONObject l=layers.optJSONObject(j);if(l!=null&&eventMatches(l.optString("show","none"))&&layerRect(r,l).contains(x,y)&&!l.optString("action","Empty").equals("Empty")){actions.run(l);return;}}
         }
     }
 }
