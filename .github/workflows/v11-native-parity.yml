@@ -40,9 +40,19 @@ jobs:
                   assert hashlib.sha256(apk.read("assets/v11_native/"+name)).hexdigest()==expected,name
           print("PASS: all 76 Diamond PNG layers byte-identical inside APK")
           PY
-          cp "$APK" dist/DJ88-V11-native-stage3-TEST.apk
+          python3 - "$APK" <<'PY'
+          import hashlib,json,zipfile,sys
+          from pathlib import Path
+          manifest=json.loads(Path("app/src/main/assets/v11_native/original-sha256.json").read_text())
+          assert len(manifest)==104
+          with zipfile.ZipFile(sys.argv[1]) as apk:
+              for name,expected in manifest.items():
+                  assert hashlib.sha256(apk.read("assets/v11_native/"+name)).hexdigest()==expected,name
+          print("PASS: 104 original assets byte-identical")
+          PY
+          cp "$APK" dist/DJ88-V11-native-stage5-TEST.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: V11-native-stage3-TEST-not-final
+          name: V11-native-stage5-TEST-not-final
           path: dist/*
           if-no-files-found: error

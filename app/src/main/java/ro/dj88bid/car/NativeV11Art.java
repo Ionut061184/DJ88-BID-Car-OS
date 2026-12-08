@@ -12,7 +12,10 @@ final class NativeV11Art {
     private final LruCache<String,Bitmap> cache=new LruCache<String,Bitmap>(16*1024*1024){
         @Override protected int sizeOf(String key,Bitmap image){return image.getByteCount();}
     };
+    private JSONObject originals;
     NativeV11Art(Context context){this.context=context;}
+    private JSONObject originalIndex(){if(originals!=null)return originals;try(InputStream in=context.getAssets().open("v11_native/original-assets.json")){ByteArrayOutputStream out=new ByteArrayOutputStream();byte[] b=new byte[4096];int n;while((n=in.read(b))!=-1)out.write(b,0,n);originals=new JSONObject(new String(out.toByteArray(),StandardCharsets.UTF_8));}catch(Exception e){originals=new JSONObject();}return originals;}
+    Bitmap original(String key,boolean thumb){String file=originalIndex().optString(key,"");if(file.isEmpty()||file.endsWith(".svg"))return null;String id="original/"+key+(thumb?"#thumb":"#full");Bitmap b=cache.get(id);if(b!=null)return b;try(InputStream in=context.getAssets().open("v11_native/"+file)){BitmapFactory.Options opt=new BitmapFactory.Options();opt.inSampleSize=thumb?2:1;b=BitmapFactory.decodeStream(in,null,opt);if(b!=null)cache.put(id,b);return b;}catch(IOException e){return null;}}
     JSONObject readModels() throws Exception {
         try(InputStream in=context.getAssets().open("v11_native/diamond.json")){
             ByteArrayOutputStream out=new ByteArrayOutputStream();byte[] buf=new byte[4096];int n;

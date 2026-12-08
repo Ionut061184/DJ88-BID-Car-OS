@@ -40,3 +40,26 @@ for key, model in diamond.items():
 (dest/"diamond.json").write_text(json.dumps(metadata,ensure_ascii=False),encoding="utf-8")
 (dest/"diamond-sha256.json").write_text(json.dumps(hashes),encoding="utf-8")
 print("38 Diamond models, 76 original PNG layers extracted and hashed.")
+
+# Extract source images with their original encodings and preserve the original keys.
+assets={}
+asset_hashes={}
+for collection in ("previews","wallpapers","CLP11"):
+    match=re.search(r"\b"+collection+r"\s*=\s*(\{)",source)
+    obj=json.JSONDecoder().raw_decode(source[match.start(1):])[0]
+    if collection=="CLP11": obj=obj["assets"]
+    for key, uri in obj.items():
+        prefix,payload=uri.split(",",1)
+        ext={"data:image/webp;base64":"webp","data:image/jpeg;base64":"jpg","data:image/svg+xml;base64":"svg"}[prefix]
+        assert re.fullmatch(r"[a-zA-Z0-9_.:-]+",key)
+        filename=f"original/{collection}/{key.replace(':','_')}.{ext}"
+        raw=base64.b64decode(payload,validate=True)
+        target=dest/filename
+        target.parent.mkdir(parents=True,exist_ok=True)
+        target.write_bytes(raw)
+        assets[collection+"/"+key]=filename
+        asset_hashes[filename]=hashlib.sha256(raw).hexdigest()
+assert len(assets)==104
+(dest/"original-assets.json").write_text(json.dumps(assets,ensure_ascii=False),encoding="utf-8")
+(dest/"original-sha256.json").write_text(json.dumps(asset_hashes),encoding="utf-8")
+print("104 original preview, wallpaper and CLP assets preserved.")

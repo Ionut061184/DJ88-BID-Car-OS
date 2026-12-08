@@ -19,3 +19,6 @@ Această ramură nu reprezintă un APK final și nu pretinde paritate 1:1.
 
 ## Etapa 4 — straturi și grupuri
 Model nativ box/groups/active/layers, migrare din schema anterioară, adăugare/înlocuire Text liber și container standard, ștergere, reordonare, grupuri și proprietăți text/geometrie/opacitate/font. Filmstrip inferior de grupuri. Evenimentele, acțiunile, celelalte tipuri de strat și paritatea vizuală rămân nevalidate. Nu este produs final.
+
+## Etapa 5 — resurse, culori și fundaluri
+104 resurse originale (61 previzualizări, 6 fundaluri, 37 CLP11) extrase fără recodare, verificare SHA-256 în APK. Miniaturi unde există potrivire exactă tip/variantă. Fundaluri statice selectabile, paletă cu hue/alpha/light, fundaluri de container None/Solid/Soft/Round. Limitări: SVG conservat, fără renderer SVG; Live Wallpaper/Gallery neportate; accentul este stocat dar nu aplicat integral. Panourile și toolbar-ul peste fundalurile alternative sunt provizorii, fără validare pixel 1:1.

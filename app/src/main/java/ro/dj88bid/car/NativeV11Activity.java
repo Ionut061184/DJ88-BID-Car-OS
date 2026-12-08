@@ -144,7 +144,7 @@ public final class NativeV11Activity extends Activity {
             for(int j=0;j<count;j++){
                 final int variant=j;
                 boolean supported=id.equals("text");
-                addRow(label+(count>1?" "+j:""),supported?()->{scene.add("text",variant);closePanel();}:null);
+                addPreviewRow(label+(count>1?" "+j:""),"previews/"+id+":"+j,supported?()->{scene.add("text",variant);closePanel();}:null);
             }
         }
         addRow("Numai Text liber este implementat în acest lot; celelalte variante sunt inventariate.",null);
@@ -153,8 +153,8 @@ public final class NativeV11Activity extends Activity {
         newPanel();addRow("Ecran complet / Ieșire fullscreen",()->{full=!full;applyFullscreen();closePanel();});
         addRow("Catalog widgeturi",()->{closePanel();edge="left";showCategories();refreshArrows();});
         addRow("Straturi și grupuri",()->{closePanel();edge="right";showProperties();refreshArrows();});
-        addRow("Culori",null);
-        addRow("Fundaluri",null);
+        addRow("Culori",this::showColors);
+        addRow("Fundaluri",this::showWallpapers);
         addRow("Pagini",()->{closePanel();edge="bottom";showPages();refreshArrows();});
         addRow("Adaugă pagină",()->{scene.addPage();closePanel();});
         addRow("Salvare / Reset / Recover",this::showSave);
@@ -191,6 +191,7 @@ public final class NativeV11Activity extends Activity {
         if(scene.hasSelection()){
             addRow("Layers widget",this::showLayers);
             addRow("Proprietăți strat / grup · BID",this::showLayerProperties);
+            addRow("Background widgets",this::showBoxStyles);
         }
     }
 
@@ -292,5 +293,51 @@ public final class NativeV11Activity extends Activity {
         addRow("Show the widget when — neportată",null);
         addRow("Choose what to launch — neportată",null);
         addRow("OK",this::closePanel);
+    }
+
+    private void addPreviewRow(String label,String asset,Runnable action){
+        Bitmap b=art.original(asset,true);
+        if(b==null){addRow(label,action);return;}
+        LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);row.setOrientation(LinearLayout.HORIZONTAL);row.setPadding(dp(6),dp(4),dp(6),dp(4));
+        ImageView icon=new ImageView(this);icon.setImageBitmap(b);icon.setScaleType(ImageView.ScaleType.FIT_CENTER);row.addView(icon,new LinearLayout.LayoutParams(dp(72),dp(44)));
+        TextView text=new TextView(this);text.setTextColor(0xffeefaff);text.setText(label);text.setTextSize(13);row.addView(text,new LinearLayout.LayoutParams(0,-2,1));
+        row.setBackground(glass(true));row.setContentDescription(label);if(action!=null)row.setOnClickListener(v->action.run());else row.setAlpha(.8f);
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=dp(4);rows.addView(row,lp);
+    }
+    private void showColors(){
+        edge="right";newPanel();String[] keys={"wall","widget","text","accent"},labels={"Color Wallpaper","Background widgets","Widget text","The implication of widgets"};
+        for(int i=0;i<keys.length;i++){final String key=keys[i],label=labels[i];addRow(label,()->showColorSliders(key,label));}
+        refreshArrows();
+    }
+    private void showColorSliders(String key,String label){
+        newPanel();addRow("‹",this::showColors);addRow(label,null);
+        View sample=new View(this){Paint p=new Paint();@Override protected void onDraw(Canvas c){p.setColor(scene.resolvedColor(key));c.drawRect(0,0,getWidth(),getHeight(),p);}};
+        rows.addView(sample,new LinearLayout.LayoutParams(-1,dp(48)));
+        for(String field:new String[]{"hue","alpha","light"}){
+            TextView title=new TextView(this);title.setTextColor(Color.WHITE);title.setText(field+" "+scene.colorValue(key,field));rows.addView(title);
+            SeekBar slider=new SeekBar(this);slider.setMax(field.equals("hue")?360:100);slider.setProgress(scene.colorValue(key,field));rows.addView(slider);
+            slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
+                public void onStartTrackingTouch(SeekBar s){scene.beginPropertyEdit();}
+                public void onProgressChanged(SeekBar s,int progress,boolean user){if(user){scene.setColorValue(key,field,progress);title.setText(field+" "+progress);sample.invalidate();}}
+                public void onStopTrackingTouch(SeekBar s){scene.endPropertyEdit();}
+            });
+        }
+        addRow("OK",this::closePanel);
+    }
+    private void showWallpapers(){
+        edge="right";newPanel();addRow("Choose Wallpaper",this::showWallpaperChoices);
+        addRow("Live Wallpaper Android",null);addRow("CL live Wallpaper",null);addRow("BID original",()->{scene.selectWallpaper("official");closePanel();});refreshArrows();
+    }
+    private void showWallpaperChoices(){
+        newPanel();addRow("‹",this::showWallpapers);
+        addRow("Gallery — import încă neportat",null);
+        for(String name:new String[]{"bg_theme_2.jpg","bg_applications.jpg","bg_theme_2_ver.jpg","bg_theme_1.jpg","bg_theme_3.jpg","ruby"})addPreviewRow(name,"wallpapers/"+name,()->{scene.selectWallpaper("wallpapers/"+name);closePanel();});
+        for(String name:new String[]{"wall1_0","wall1_1","wall1_2","wall1_3","wall2_0","wall2_1","wall2_2","wall3_0","wall3_1","wall3_2"})addPreviewRow(name,"CLP11/"+name,()->{scene.selectWallpaper("CLP11/"+name);closePanel();});
+        addRow("Color",()->{scene.selectWallpaper("solid");showColorSliders("wall","Color Wallpaper");});
+        addRow("None",()->{scene.selectWallpaper("black");closePanel();});
+        addRow("BID original",()->{scene.selectWallpaper("official");closePanel();});
+    }
+    private void showBoxStyles(){
+        newPanel();for(String style:new String[]{"none","solid","soft","round"}){String label=style.substring(0,1).toUpperCase()+style.substring(1);addRow(label,()->{scene.setBoxStyle(style);closePanel();});}
     }
 }

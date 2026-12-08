@@ -84,12 +84,19 @@ public final class NativeV11Canvas extends View {
     private float val(JSONObject b,String k){return (float)b.optDouble(k);}
     private RectF rect(JSONObject b){float w=getWidth()/100f,h=getHeight()/100f,x=val(b,"x"),y=val(b,"y");return new RectF(x*w,y*h,(x+val(b,"w"))*w,(y+val(b,"h"))*h);}
     @Override protected void onDraw(Canvas c){super.onDraw(c);
+        drawBackground(c);
         for(int i=0;i<boxes().length();i++){JSONObject b=boxes().optJSONObject(i);RectF r=rect(b);
+            if(!b.optString("style","none").equals("none")){
+                p.setStyle(Paint.Style.FILL);p.setColor(resolvedColor("widget"));
+                if(b.optString("style").equals("round"))c.drawOval(r,p);
+                else if(b.optString("style").equals("soft"))c.drawRoundRect(r,dp(18),dp(18),p);
+                else c.drawRect(r,p);
+            }
             JSONArray layers=activeLayers(b);
             for(int li=0;li<layers.length();li++){JSONObject l=layers.optJSONObject(li);if(l==null)continue;RectF lr=layerRect(r,l);c.saveLayerAlpha(lr,Math.round((float)l.optDouble("opacity",1)*255));
             if(l.optString("kind").equals("diamond"))art.draw(c,lr,l.optString("preset"),l.optInt("glass",72),l.optInt("rim",100),false);
             if(l.optString("kind").equals("text")){
-                c.save();c.clipRect(lr);p.setColor(l.optInt("color",0xfffff3e8));p.setStyle(Paint.Style.FILL);p.setTextAlign(Paint.Align.CENTER);p.setTypeface(Typeface.create(l.optString("fontFamily","sans-serif"),Typeface.NORMAL));p.setTextSize(Math.max(dp(7),lr.height()*(float)l.optDouble("font",30)/100f));String text=l.optString("text");while(p.measureText(text)>lr.width()*.96f&&p.getTextSize()>dp(7))p.setTextSize(p.getTextSize()-1);c.drawText(text,lr.centerX(),lr.centerY()-(p.ascent()+p.descent())/2,p);c.restore();
+                c.save();c.clipRect(lr);p.setColor(l.optInt("color",resolvedColor("text")));p.setStyle(Paint.Style.FILL);p.setTextAlign(Paint.Align.CENTER);p.setTypeface(Typeface.create(l.optString("fontFamily","sans-serif"),Typeface.NORMAL));p.setTextSize(Math.max(dp(7),lr.height()*(float)l.optDouble("font",30)/100f));String text=l.optString("text");while(p.measureText(text)>lr.width()*.96f&&p.getTextSize()>dp(7))p.setTextSize(p.getTextSize()-1);c.drawText(text,lr.centerX(),lr.centerY()-(p.ascent()+p.descent())/2,p);c.restore();
             }
             c.restore();}
             if(b==selected&&!preview){p.setColor(0xff5be2ef);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(dp(1.5f));c.drawRect(r,p);p.setColor(0xffed281c);p.setStrokeWidth(dp(2));float d=dp(5);for(float x:new float[]{r.left,r.right})for(float y:new float[]{r.top,r.bottom})c.drawRect(x-d,y-d,x+d,y+d,p);}
@@ -167,5 +174,34 @@ public final class NativeV11Canvas extends View {
         if(k.equals("opacity"))value=Math.max(0,Math.min(1,value));
         if(k.equals("font"))value=Math.max(8,Math.min(100,value));
         set(l,k,value);set(l,"w",Math.min(l.optDouble("w",100),100-l.optDouble("x",0)));set(l,"h",Math.min(l.optDouble("h",100),100-l.optDouble("y",0)));changed();
+    }
+
+    private JSONObject palette(){
+        JSONObject colors=state.optJSONObject("palette");
+        if(colors==null){colors=new JSONObject();String[] keys={"wall","widget","text","accent"};int[] values={0xff171010,0xff201717,0xfffff3e8,0xffcb9d80};int[] alpha={0,80,100,100};for(int i=0;i<keys.length;i++){JSONObject item=new JSONObject();set(item,"rgb",values[i]);set(item,"alpha",alpha[i]);set(item,"light",100);set(colors,keys[i],item);}set(state,"palette",colors);}return colors;
+    }
+    private JSONObject colorItem(String key){return palette().optJSONObject(key);}
+    public int colorValue(String key,String field){JSONObject item=colorItem(key);if(item==null)return 0;if(field.equals("hue")){float[] hsv=new float[3];Color.colorToHSV(item.optInt("rgb"),hsv);return Math.round((360-hsv[0])%360);}return item.optInt(field,100);}
+    public void setColorValue(String key,String field,int value){JSONObject item=colorItem(key);if(item==null)return;if(field.equals("hue"))set(item,"rgb",Color.HSVToColor(new float[]{(360-value)%360,1,1}));else if(field.equals("alpha")||field.equals("light"))set(item,field,Math.max(0,Math.min(100,value)));changed();}
+    public int resolvedColor(String key){JSONObject item=colorItem(key);int rgb=item.optInt("rgb");float f=item.optInt("light",100)/100f;return Color.argb(Math.round(item.optInt("alpha",100)*2.55f),Math.round(Color.red(rgb)*f),Math.round(Color.green(rgb)*f),Math.round(Color.blue(rgb)*f));}
+    public void selectWallpaper(String key){snapshot();set(current(),"wallpaper",key);changed();}
+    public void setBoxStyle(String style){if(selected==null)return;snapshot();set(selected,"style",style);changed();}
+    private Bitmap facadeForToolbar;
+    private void drawBackground(Canvas canvas){
+        String key=current().optString("wallpaper","official");
+        RectF full=new RectF(0,0,getWidth(),getHeight());
+        if(!key.equals("official")){
+            p.setStyle(Paint.Style.FILL);p.setColor(Color.BLACK);canvas.drawRect(full,p);
+            Bitmap bmp=art.original(key,false);
+            if(bmp!=null){float scale=Math.max(full.width()/bmp.getWidth(),full.height()/bmp.getHeight());float bw=bmp.getWidth()*scale,bh=bmp.getHeight()*scale;p.setColor(Color.WHITE);p.setFilterBitmap(true);canvas.drawBitmap(bmp,null,new RectF((full.width()-bw)/2,(full.height()-bh)/2,(full.width()+bw)/2,(full.height()+bh)/2),p);}
+            if(key.equals("solid")){p.setColor(resolvedColor("wall")|0xff000000);canvas.drawRect(full,p);}
+        }
+        if(!key.equals("solid")&&!key.equals("black")){p.setColor(resolvedColor("wall"));canvas.drawRect(full,p);}
+        // The V11 official artwork contains the original top toolbar. Retain its strip
+        // over alternate wallpapers; layout is provisional until screenshot validation.
+        if(!key.equals("official")||Color.alpha(resolvedColor("wall"))>0){
+            if(facadeForToolbar==null)try(java.io.InputStream in=getContext().getAssets().open("v11_native/facade.webp")){facadeForToolbar=BitmapFactory.decodeStream(in);}catch(java.io.IOException ex){}
+            if(facadeForToolbar!=null){int top=Math.round(facadeForToolbar.getHeight()*.14f);p.setColor(Color.WHITE);canvas.drawBitmap(facadeForToolbar,new Rect(0,0,facadeForToolbar.getWidth(),top),new RectF(0,0,full.width(),full.height()*.14f),p);}
+        }
     }
 }
