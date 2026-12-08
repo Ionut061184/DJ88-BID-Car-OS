@@ -11,7 +11,9 @@ public final class NativeV11Canvas extends View {
     private JSONObject state;
     private JSONObject selected;
     private int layerIndex=0;
-    private final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
+    private final Paint decorationPaint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
+    private final Paint assetPaint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
     private final ArrayDeque<String> undo=new ArrayDeque<>(),redo=new ArrayDeque<>();
     private final SharedPreferences prefs;
     private final Runnable outside;
@@ -94,6 +96,7 @@ public final class NativeV11Canvas extends View {
         animations.beginFrame();
         drawBackground(c);
         for(int i=0;i<boxes().length();i++){JSONObject b=boxes().optJSONObject(i);RectF r=rect(b);
+            if(r.isEmpty()||r.right<0||r.bottom<0||r.left>getWidth()||r.top>getHeight())continue;
             JSONObject advanced=b.optJSONObject("bidShape");Path outline=advanced==null?null:NativeV11Shape.outline(r,advanced);
             if(advanced!=null){
                 backdrop.refract(c,r,outline,advanced);
@@ -118,7 +121,7 @@ public final class NativeV11Canvas extends View {
                 p.setTextSize(dp(10));c.drawText("Deschide aplicația",r.centerX(),r.centerY()+dp(14),p);c.restore();
             }
             JSONArray layers=activeLayers(b);
-            for(int li=0;li<layers.length();li++){JSONObject l=layers.optJSONObject(li);if(l==null)continue;String show=l.optString("show","none");if(preview&&!eventMatches(show))continue;RectF lr=layerRect(r,l);int alpha=Math.max(0,Math.min(255,Math.round((float)l.optDouble("opacity",1)*255)));if(alpha==0)continue;if(alpha==255){c.save();c.clipRect(lr);}else c.saveLayerAlpha(lr,alpha);
+            for(int li=0;li<layers.length();li++){JSONObject l=layers.optJSONObject(li);if(l==null)continue;String show=l.optString("show","none");if(preview&&!eventMatches(show))continue;RectF lr=layerRect(r,l);if(lr.isEmpty()||lr.right<0||lr.bottom<0||lr.left>getWidth()||lr.top>getHeight())continue;int alpha=Math.max(0,Math.min(255,Math.round((float)l.optDouble("opacity",1)*255)));if(alpha==0)continue;if(alpha==255){c.save();c.clipRect(lr);}else c.saveLayerAlpha(lr,alpha);
             if(!images.draw(c,lr,l.optString("imageKey"),l.optString("imageFit","contain"),255)&&!drawOriginalDesign(c,lr,l.optString("designAsset"))){
             if(NativeV11Instruments.supports(l.optString("kind")))instruments.draw(c,lr,l.optString("kind"),theme(),l.optInt("variant"),l.optInt("color",resolvedColor("text")));
             drawDecoration(c,lr,l);
@@ -291,7 +294,7 @@ public final class NativeV11Canvas extends View {
     public static boolean decorative(String kind){return java.util.Arrays.asList("shape","hline","vline","animation","o_animation").contains(kind);}
     private void drawDecoration(Canvas canvas,RectF r,JSONObject l){
         String kind=l.optString("kind");if(!decorative(kind))return;
-        Paint paint=new Paint(3);paint.setColor(l.optInt("color",resolvedColor("accent")));
+        Paint paint=decorationPaint;paint.setColor(l.optInt("color",resolvedColor("accent")));
         if(kind.equals("shape")){RectF inner=new RectF(r);inner.inset(r.width()*.05f,r.height()*.05f);canvas.drawRoundRect(inner,inner.width()*.09f,inner.height()*.09f,paint);}
         else if(kind.equals("hline")||kind.equals("vline")){paint.setColor(l.optInt("color",resolvedColor("text")));float thick=dp(2)/2;if(kind.equals("hline"))canvas.drawRect(r.left+r.width()*.025f,r.centerY()-thick,r.right-r.width()*.025f,r.centerY()+thick,paint);else canvas.drawRect(r.centerX()-thick,r.top+r.height()*.025f,r.centerX()+thick,r.bottom-r.height()*.025f,paint);}
         else { // V11's original decorative bars, not an audio signal.
@@ -334,7 +337,7 @@ public final class NativeV11Canvas extends View {
         if(animations.draw(canvas,r,key,"contain"))return true;
         Bitmap bmp=art.original("CLP11/"+key,false);
         if(bmp==null)return false;
-        Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
+        Paint paint=assetPaint;
         canvas.drawBitmap(bmp,null,NativeV11Images.fit(r,bmp.getWidth(),bmp.getHeight(),"contain"),paint);return true;
     }
     public void addOriginalDesign(String key,String label){

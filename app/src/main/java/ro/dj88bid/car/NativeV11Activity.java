@@ -27,6 +27,7 @@ public final class NativeV11Activity extends Activity {
     private final Runnable tick=new Runnable(){public void run(){if(instruments!=null)instruments.poll();if(scene!=null)scene.invalidate();ticks.postDelayed(this,1000);}};
     private NativeV11Art art;
     private final NativeV11TextureCache textures=new NativeV11TextureCache();
+    private NativeV11FrameMonitor frameMonitor;
     private FrameLayout diamondTray;
     private JSONObject diamondModels;
     private String diamondGroup="Principale";
@@ -179,23 +180,26 @@ public final class NativeV11Activity extends Activity {
                 final int variant=j;
                 boolean supported=id.equals("text")||NativeV11Canvas.decorative(id)||NativeV11Instruments.supports(id);
                 final int theme=scene.theme();
-                Bitmap preview=art.original("previews/"+id+":"+variant,true);
-                View image;
-                if(instruments.hasSourceArtwork(id,theme,variant)){
-                    image=new View(this){@Override protected void onDraw(Canvas canvas){
-                        instruments.drawSourcePreview(canvas,new RectF(0,0,getWidth(),getHeight()),id,theme,variant);
-                    }};
-                }else if(preview!=null){
-                    ImageView iv=new ImageView(this);
-                    iv.setImageBitmap(preview);iv.setScaleType(ImageView.ScaleType.FIT_CENTER);image=iv;
-                }else if(NativeV11Instruments.supports(id)){
-                    image=new View(this){@Override protected void onDraw(Canvas canvas){
-                        instruments.draw(canvas,new RectF(0,0,getWidth(),getHeight()),id,theme,variant,0xffeee5db);
-                    }};
-                }else{
-                    TextView fallback=new TextView(this);fallback.setGravity(Gravity.CENTER);fallback.setTextColor(0xffaeb9c4);fallback.setTextSize(11);
-                    fallback.setText(id.equals("text")?"DJ88 BID":"Previzualizare indisponibilă");image=fallback;
-                }
+                View image=new View(this){
+                    private final Paint previewPaint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
+                    @Override protected void onDraw(Canvas canvas){
+                        RectF r=new RectF(0,0,getWidth(),getHeight());
+                        if(r.isEmpty()||!canvas.getClipBounds().intersects(0,0,getWidth(),getHeight()))return;
+                        if(instruments.hasSourceArtwork(id,theme,variant)){
+                            instruments.drawSourcePreview(canvas,r,id,theme,variant);return;
+                        }
+                        Bitmap preview=art.original("previews/"+id+":"+variant,true);
+                        if(preview!=null){
+                            previewPaint.setColor(Color.WHITE);
+                            canvas.drawBitmap(preview,null,NativeV11Images.fit(r,preview.getWidth(),preview.getHeight(),"contain"),previewPaint);return;
+                        }
+                        if(NativeV11Instruments.supports(id)){
+                            instruments.draw(canvas,r,id,theme,variant,0xffeee5db);return;
+                        }
+                        previewPaint.setColor(0xffaeb9c4);previewPaint.setTextSize(dp(11));previewPaint.setTextAlign(Paint.Align.CENTER);
+                        canvas.drawText(id.equals("text")?"DJ88 BID":"—",r.centerX(),r.centerY(),previewPaint);
+                    }
+                };
                 addVariantCard(cards,label+(count>1?" "+variant:""),image,supported?()->{scene.add(id,variant);closePanel();}:null);
             }
         }
@@ -216,6 +220,7 @@ public final class NativeV11Activity extends Activity {
         addRow("Straturi și grupuri",()->{closePanel();edge="right";showProperties();refreshArrows();});
         addRow("＋ Smart Container",()->showSmartConfig(false));
         addRow("GPS · activează datele reale",this::enableGps);
+        addRow("Diagnostic randare",()->new android.app.AlertDialog.Builder(this).setTitle("Cadre Android").setMessage(frameMonitor==null?"Indisponibil pe această versiune Android":frameMonitor.report()).setPositiveButton("OK",null).show());
         addRow("Audio Player · alege playerul",this::choosePlayer);
         addRow("Acces media Android",this::requestMediaAccess);
         addRow("Resetează statisticile GPS",()->confirm("Resetezi statisticile acestei sesiuni?",()->{instruments.resetTrip();scene.invalidate();closePanel();}));
@@ -557,8 +562,8 @@ public final class NativeV11Activity extends Activity {
         super.onRequestPermissionsResult(code,permissions,results);
         if(code==7011&&gps!=null&&checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)==android.content.pm.PackageManager.PERMISSION_GRANTED)gps.start();
     }
-    @Override protected void onResume(){super.onResume();if(scene!=null)scene.animationsActive(true);ticks.removeCallbacks(tick);ticks.post(tick);if(gps!=null&&checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)==android.content.pm.PackageManager.PERMISSION_GRANTED)gps.start();}
-    @Override protected void onPause(){if(scene!=null)scene.animationsActive(false);ticks.removeCallbacks(tick);if(gps!=null)gps.stop();if(instruments!=null)instruments.suspend();super.onPause();}
+    @Override protected void onResume(){super.onResume();if(android.os.Build.VERSION.SDK_INT>=24){if(frameMonitor==null)frameMonitor=new NativeV11FrameMonitor(getWindow(),getWindowManager().getDefaultDisplay().getRefreshRate());frameMonitor.start();}if(scene!=null)scene.animationsActive(true);ticks.removeCallbacks(tick);ticks.post(tick);if(gps!=null&&checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)==android.content.pm.PackageManager.PERMISSION_GRANTED)gps.start();}
+    @Override protected void onPause(){if(frameMonitor!=null)frameMonitor.stop();if(scene!=null)scene.animationsActive(false);ticks.removeCallbacks(tick);if(gps!=null)gps.stop();if(instruments!=null)instruments.suspend();super.onPause();}
 
     private String themeName(int n){return "Theme "+new String[]{"One","Two","Three"}[Math.max(1,Math.min(3,n))-1];}
     private void showThemes(){
@@ -668,7 +673,7 @@ public final class NativeV11Activity extends Activity {
     }
 
     private void addOriginalDesign(LinearLayout cards,String preview,String name,String asset){
-        ImageView image=new ImageView(this);image.setScaleType(ImageView.ScaleType.FIT_CENTER);image.setImageBitmap(art.original("CLP11/"+preview,true));
+        View image=new View(this){private final Paint p=new Paint(3);@Override protected void onDraw(Canvas c){Bitmap b=art.original("CLP11/"+preview,true);if(b!=null)c.drawBitmap(b,null,NativeV11Images.fit(new RectF(0,0,getWidth(),getHeight()),b.getWidth(),b.getHeight(),"contain"),p);}};
         addVariantCard(cards,name,image,()->{scene.addOriginalDesign(asset,name);closePanel();});
     }
     private void showOriginalLiveWallpapers(){
@@ -680,5 +685,5 @@ public final class NativeV11Activity extends Activity {
 
     @Override public void onTrimMemory(int level){super.onTrimMemory(level);textures.trim(level);}
     @Override public void onLowMemory(){super.onLowMemory();textures.clear();}
-    @Override protected void onDestroy(){textures.clear();super.onDestroy();}
+    @Override protected void onDestroy(){if(frameMonitor!=null)frameMonitor.stop();textures.clear();super.onDestroy();}
 }

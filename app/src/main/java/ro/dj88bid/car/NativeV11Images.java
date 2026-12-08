@@ -13,6 +13,7 @@ final class NativeV11Images {
     private final Context context;
     private final File dir;
     private final NativeV11TextureCache cache;
+    private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
     NativeV11Images(Context c,NativeV11TextureCache cache){context=c;this.cache=cache;dir=new File(c.getFilesDir(),"v11-images");}
     String importImage(Uri uri)throws Exception{
         if(!dir.isDirectory()&&!dir.mkdirs())throw new IOException("Stocare indisponibilă");
@@ -44,6 +45,6 @@ final class NativeV11Images {
     }
     boolean draw(Canvas c,RectF r,String key,String mode,int alpha){
         Bitmap b=load(key);if(b==null)return false;
-        Paint p=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);p.setAlpha(Math.max(0,Math.min(255,alpha)));c.save();c.clipRect(r);c.drawBitmap(b,null,fit(r,b.getWidth(),b.getHeight(),mode),p);c.restore();return true;
+        Paint p=paint;p.setAlpha(Math.max(0,Math.min(255,alpha)));c.save();c.clipRect(r);c.drawBitmap(b,null,fit(r,b.getWidth(),b.getHeight(),mode),p);c.restore();return true;
     }
 }

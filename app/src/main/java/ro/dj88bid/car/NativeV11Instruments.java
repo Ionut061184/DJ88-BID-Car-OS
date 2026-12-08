@@ -32,7 +32,7 @@ final class NativeV11Instruments {
   playback=media.snapshot();sys=system.snapshot();
   String track=playback.available?playback.artist+"\n"+playback.title:"";
   if(!lastTrack.isEmpty()&&!track.isEmpty()&&!track.equals(lastTrack))songEventUntil=android.os.SystemClock.elapsedRealtime()+3000;
-  if(!track.equals(lastTrack)||cover==null)cover=playback.available?media.cover():null;
+  if(!track.equals(lastTrack))cover=playback.available?media.cover():null;
   lastTrack=track;
  }
  void suspend(){playback=V11MediaSnapshot.unavailable(false);cover=null;lastTrack="";songEventUntil=0;}
