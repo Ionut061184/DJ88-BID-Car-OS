@@ -395,6 +395,7 @@ public final class NativeV11Canvas extends View {
         if(event.equals("stop"))return instruments.stationary();
         if(event.equals("song"))return instruments.songChanged();
         if(event.equals("weather"))return instruments.weatherChanged();
+        if(event.equals("notification"))return V11MediaAccessService.eventActive();
         // Never assume a vehicle is stationary when no verified sensor is connected.
         return false;
     }
