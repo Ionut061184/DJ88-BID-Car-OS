@@ -126,7 +126,7 @@ public final class NativeV11Canvas extends View {
                 String label=smart.optString("label","Smart Container");
                 while(p.measureText(label)>r.width()*.9f&&p.getTextSize()>dp(7))p.setTextSize(p.getTextSize()-1);
                 c.save();c.clipRect(r);c.drawText(label,r.centerX(),r.centerY()-dp(4),p);
-                p.setTextSize(dp(10));c.drawText(smart.optString("kind").equals("localVideo")?"Video local": "Deschide aplicația",r.centerX(),r.centerY()+dp(14),p);c.restore();
+                p.setTextSize(dp(10));c.drawText(smart.optString("kind").equals("localVideo")?"Video local":smart.optString("kind").equals("nativeMap")?"Deschide harta":"Deschide aplicația",r.centerX(),r.centerY()+dp(14),p);c.restore();
             }
             JSONArray layers=activeLayers(b);
             for(int li=0;li<layers.length();li++){JSONObject l=layers.optJSONObject(li);if(l==null)continue;String show=l.optString("show","none");if(preview&&!eventMatches(show))continue;RectF lr=layerRect(r,l);if(lr.isEmpty()||lr.right<0||lr.bottom<0||lr.left>getWidth()||lr.top>getHeight())continue;int alpha=Math.max(0,Math.min(255,Math.round((float)l.optDouble("opacity",1)*255)));if(alpha==0)continue;if(alpha==255){c.save();c.clipRect(lr);}else c.saveLayerAlpha(lr,alpha);

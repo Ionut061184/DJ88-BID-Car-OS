@@ -12,6 +12,13 @@ final class NativeV11Instruments {
  private final Context ctx;
  private JSONObject index,layouts,gauges,originals;
  private Location fix;
+ private float deviceHeading=Float.NaN,pitch=Float.NaN,roll=Float.NaN;
+ private long orientationAt;
+ void setOrientation(float h,float p,float r){deviceHeading=h;pitch=p;roll=r;orientationAt=android.os.SystemClock.elapsedRealtime();}
+ private boolean orientationFresh(){return orientationAt>0&&android.os.SystemClock.elapsedRealtime()-orientationAt<=3000;}
+ Location position(){return freshFix()?new Location(fix):null;}
+ private float heading(){return freshFix()&&fix.hasBearing()&&fix.getSpeed()>1f?fix.getBearing():orientationFresh()?deviceHeading:Float.NaN;}
+ private String headingText(){float h=heading();if(!Float.isFinite(h))return "—";String origin=freshFix()&&fix.hasBearing()&&fix.getSpeed()>1f?"GPS":"MAG";return new String[]{"N","NE","E","SE","S","SW","W","NW"}[Math.round(h/45)%8]+" · "+origin;}
  private JSONObject weather=new JSONObject();
  private long weatherAt,weatherEventUntil,satelliteAt;
  private int satellites=-1,usedSatellites=-1;
@@ -36,7 +43,7 @@ final class NativeV11Instruments {
  private final Paint p=new Paint(3);
  private final NativeV11TextureCache cache;
  NativeV11Instruments(Context c,NativeV11TextureCache cache){ctx=c;this.cache=cache;originals=read("original-assets.json");media=new V11AndroidMedia(c);system=new V11AndroidSystem(c);sys=new V11SystemSnapshot(null,null,-1,-1,-1,-1,-1);index=read("instrument-index.json");layouts=read("instrument-layouts.json");gauges=read("instrument-gauge.json");}
- private static final Set<String> SUPPORTED=new HashSet<>(Arrays.asList("d_analog_clock","d_clock","d_data","s_analog_speed","s_speed","speedometer","speed_fon","n_altitude","n_compass","n_navigation","n_address","n_sputnik","w_weather","sys_weather",
+ private static final Set<String> SUPPORTED=new HashSet<>(Arrays.asList("d_analog_clock","d_clock","d_data","s_analog_speed","s_speed","speedometer","speed_fon","n_altitude","n_compass","n_navigation","n_address","n_sputnik","n_inclinometr","w_weather","sys_weather",
  "p_prew","p_play","p_next","p_album","p_album_tv","p_song_tv","p_progress","p_time_start_tv","p_vol_min","p_vol_max","p_player",
  "c_average_speed","c_odometr","c_speed_max","c_time_all","c_time_stop","c_time_work","a_bluetooth","a_wi_fi","a_battery","a_light"));
  static boolean supports(String k){return SUPPORTED.contains(k);}
@@ -134,7 +141,9 @@ final class NativeV11Instruments {
   RectF top=new RectF(r.left,r.top,r.right,r.top+r.height()*.48f),bottom=new RectF(r.left,top.bottom,r.right,r.bottom);
   text(c,top,temperature(),color,.82f);String city=weatherText("city");text(c,bottom,(city.isEmpty()?"":city+" · ")+condition()+(weatherFresh()?"":" · neactualizat"),color,.48f);break;}
  case "n_altitude":text(c,r,fix!=null&&fix.hasAltitude()?Math.round(fix.getAltitude())+" m":"—",color,.4f);break;
- case "n_compass":if(v==0){image(c,r,"icons/"+ref(id,theme,v,"face_compass"),0);if(fix!=null&&fix.hasBearing()&&fix.getSpeed()>1f)image(c,r,"icons/"+ref(id,theme,v,"strelka_compass"),fix.getBearing());}else text(c,r,fix!=null&&fix.hasBearing()&&fix.getSpeed()>1f?new String[]{"N","NE","E","SE","S","SW","W","NW"}[Math.round(fix.getBearing()/45)%8]:"—",color,.4f);break;
+ case "n_compass":if(v==0){image(c,r,"icons/"+ref(id,theme,v,"face_compass"),0);float h=heading();if(Float.isFinite(h))image(c,r,"icons/"+ref(id,theme,v,"strelka_compass"),h);text(c,new RectF(r.left,r.bottom-r.height()*.18f,r.right,r.bottom),headingText(),color,.6f);}else text(c,r,headingText(),color,.4f);break;
+ case "n_inclinometr":{boolean ok=orientationFresh()&&Float.isFinite(pitch)&&Float.isFinite(roll);RectF top=new RectF(r.left,r.top,r.right,r.top+r.height()*.5f),bottom=new RectF(r.left,top.bottom,r.right,r.bottom);text(c,top,ok?String.format(Locale.ROOT,"Pitch %.1f°",pitch):"Pitch —",color,.62f);text(c,bottom,ok?String.format(Locale.ROOT,"Roll %.1f° · dispozitiv",roll):"Roll —",color,.48f);break;}
+
  }
  if((id.equals("s_analog_speed")||id.equals("speedometer"))&&Float.isNaN(kmh))text(c,new RectF(r.left,r.bottom-r.height()*.22f,r.right,r.bottom),"GPS —",color,.55f);
  c.restore();

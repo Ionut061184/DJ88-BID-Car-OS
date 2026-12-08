@@ -24,10 +24,13 @@ public final class NativeV11Activity extends Activity {
     private NativeV11Instruments instruments;
     private NativeV11Gps gps;
     private NativeV11Gnss gnss;
+    private NativeV11Orientation orientation;
+    private NativeV11Map mapOverlay;
+    private JSONObject mapConfig;
     private NativeV11Weather weather;
     private boolean weatherEnabled;
     private final android.os.Handler ticks=new android.os.Handler(android.os.Looper.getMainLooper());
-    private final Runnable tick=new Runnable(){public void run(){if(instruments!=null)instruments.poll();if(scene!=null)scene.invalidate();checkVideo();ticks.postDelayed(this,1000);}};
+    private final Runnable tick=new Runnable(){public void run(){if(instruments!=null)instruments.poll();if(scene!=null)scene.invalidate();checkVideo();checkMap();ticks.postDelayed(this,1000);}};
     private NativeV11Art art;
     private final NativeV11TextureCache textures=new NativeV11TextureCache();
     private NativeV11FrameMonitor frameMonitor;
@@ -63,9 +66,10 @@ public final class NativeV11Activity extends Activity {
         try{diamondModels=art.readModels();}catch(Exception e){notice("Catalog Diamond indisponibil");finish();return;}
         instruments=new NativeV11Instruments(this,textures);
         scene=new NativeV11Canvas(this,()->closePanel(),art,this::runNativeAction,instruments,textures);
-        gps=new NativeV11Gps(this,fix->{instruments.setFix(fix);scene.invalidate();checkVideo();});
+        gps=new NativeV11Gps(this,fix->{instruments.setFix(fix);scene.invalidate();checkVideo();checkMap();});
         gnss=new NativeV11Gnss(this,(total,used)->{instruments.setSatellites(total,used);scene.invalidate();});
         weather=new NativeV11Weather(this,data->{instruments.setWeather(data);scene.invalidate();});
+        orientation=new NativeV11Orientation(this,(heading,pitch,roll)->instruments.setOrientation(heading,pitch,roll));
         weatherEnabled=getPreferences(MODE_PRIVATE).getBoolean("nativeWeatherEnabled",false);
         root.addView(scene,new FrameLayout.LayoutParams(-1,-1));
         scene.loadSaved();
@@ -124,14 +128,14 @@ public final class NativeV11Activity extends Activity {
         place(controls.get("bottom"),(w-size)/2,h-size,size,size);
         if(panel!=null)positionPanel();
         if(diamondTray!=null)positionDiamondTray();
-        checkVideo();
+        checkVideo();checkMap();
     }
     private void applyFullscreen(){
         getWindow().getDecorView().setSystemUiVisibility(full?5894:0);
     }
     @Override public void onWindowFocusChanged(boolean f){super.onWindowFocusChanged(f);if(f)applyFullscreen();}
-    @Override public void onBackPressed(){if(videoOverlay!=null)stopVideo();else if(panel!=null)closePanel();else super.onBackPressed();}
-    private void closePanel(){stopVideo();if(panel!=null){root.removeView(panel);panel=null;}closeDiamondTray();edge="";refreshArrows();}
+    @Override public void onBackPressed(){if(videoOverlay!=null)stopVideo();else if(mapOverlay!=null)stopMap();else if(panel!=null)closePanel();else super.onBackPressed();}
+    private void closePanel(){stopVideo();stopMap();if(panel!=null){root.removeView(panel);panel=null;}closeDiamondTray();edge="";refreshArrows();}
     private void refreshArrows(){for(String n:new String[]{"left","right","bottom"}){View v=controls.get(n);if(v!=null)v.invalidate();}}
     private void toggle(String name){if(edge.equals(name)){closePanel();return;}closePanel();edge=name;
         if(name.equals("left"))showCategories();
@@ -146,7 +150,7 @@ public final class NativeV11Activity extends Activity {
         g.setCornerRadius(dp(button?9:16));g.setStroke(dp(button?1:2),button?0xff8e9ba2:0xffbda68d);return g;
     }
     private void newPanel(){
-        stopVideo();
+        stopVideo();stopMap();
         closeDiamondTray();
         if(panel!=null)root.removeView(panel);
         panel=new FrameLayout(this);panel.setBackground(glass(false));panel.setPadding(dp(8),dp(8),dp(8),dp(8));panel.setClickable(true);
@@ -475,6 +479,7 @@ public final class NativeV11Activity extends Activity {
         addRow("Alege aplicația Android",()->showInstalled(existing,false));
         addRow("Aplicații OEM QF001",()->showOemApps(existing));
         addRow("Video local · în container",()->pickLocalVideo(existing));
+        addRow("Hartă nativă · în container",()->chooseMapMode(existing));
         addRow("YouTube · aplicație fără link",()->assignYoutubeApp(existing));
         addRow("Adresă URL / video YouTube",()->showYoutube(existing));
         addRow("Video local: redare în container. Aplicațiile externe necesită suport OEM pentru încorporare.",null);
@@ -531,6 +536,7 @@ public final class NativeV11Activity extends Activity {
     private void runNativeAction(JSONObject action){
         String kind=action.optString("kind"),type=action.optString("action","Empty"),target=action.optString("target");
         if(kind.equals("localVideo")){openLocalVideo(action);return;}
+        if(kind.equals("nativeMap")){openMap(action);return;}
         if(kind.equals("oemApp")||kind.equals("youtubeApp")){
             confirm("Deschizi aplicația externă în staționare?",()->{if(!instruments.stationary()){notice("Staționare GPS neconfirmată.");return;}try{android.content.Intent intent;if(kind.equals("oemApp")){android.content.ComponentName component=NativeV11OemApps.resolve(getPackageManager(),target);if(component==null){notice("Componentă OEM indisponibilă");return;}intent=new android.content.Intent(android.content.Intent.ACTION_MAIN).addCategory(android.content.Intent.CATEGORY_LAUNCHER).setComponent(component);}else{intent=getPackageManager().getLaunchIntentForPackage("com.google.android.youtube");if(intent==null){notice("YouTube nu este instalat.");return;}}startActivity(intent);}catch(RuntimeException ex){notice("Aplicația nu poate fi deschisă.");}});return;
         }
@@ -583,8 +589,8 @@ public final class NativeV11Activity extends Activity {
         super.onRequestPermissionsResult(code,permissions,results);
         if(code==7011){if(gps!=null)gps.start();if(gnss!=null)gnss.start();if(weatherEnabled&&weather!=null)weather.start();}
     }
-    @Override protected void onResume(){super.onResume();if(android.os.Build.VERSION.SDK_INT>=24){if(frameMonitor==null)frameMonitor=new NativeV11FrameMonitor(getWindow(),getWindowManager().getDefaultDisplay().getRefreshRate());frameMonitor.start();}if(scene!=null)scene.animationsActive(true);ticks.removeCallbacks(tick);ticks.post(tick);if(gps!=null)gps.start();if(gnss!=null)gnss.start();if(weatherEnabled&&weather!=null)weather.start();}
-    @Override protected void onPause(){stopVideo();if(frameMonitor!=null)frameMonitor.stop();if(scene!=null)scene.animationsActive(false);ticks.removeCallbacks(tick);if(gps!=null)gps.stop();if(gnss!=null)gnss.stop();if(weather!=null)weather.stop();if(instruments!=null){instruments.clearWeather();instruments.suspend();}super.onPause();}
+    @Override protected void onResume(){super.onResume();if(android.os.Build.VERSION.SDK_INT>=24){if(frameMonitor==null)frameMonitor=new NativeV11FrameMonitor(getWindow(),getWindowManager().getDefaultDisplay().getRefreshRate());frameMonitor.start();}if(scene!=null)scene.animationsActive(true);ticks.removeCallbacks(tick);ticks.post(tick);if(orientation!=null)orientation.start();if(gps!=null)gps.start();if(gnss!=null)gnss.start();if(weatherEnabled&&weather!=null)weather.start();}
+    @Override protected void onPause(){stopVideo();stopMap();if(orientation!=null)orientation.stop();if(frameMonitor!=null)frameMonitor.stop();if(scene!=null)scene.animationsActive(false);ticks.removeCallbacks(tick);if(gps!=null)gps.stop();if(gnss!=null)gnss.stop();if(weather!=null)weather.stop();if(instruments!=null){instruments.clearWeather();instruments.suspend();}super.onPause();}
 
     private String themeName(int n){return "Theme "+new String[]{"One","Two","Three"}[Math.max(1,Math.min(3,n))-1];}
     private void showThemes(){
@@ -708,8 +714,8 @@ public final class NativeV11Activity extends Activity {
     }
 
     @Override public void onTrimMemory(int level){super.onTrimMemory(level);textures.trim(level);}
-    @Override public void onLowMemory(){super.onLowMemory();textures.clear();}
-    @Override protected void onDestroy(){if(weather!=null)weather.close();if(frameMonitor!=null)frameMonitor.stop();textures.clear();super.onDestroy();}
+    @Override public void onLowMemory(){super.onLowMemory();textures.clear();if(mapOverlay!=null)mapOverlay.lowMemory();}
+    @Override protected void onDestroy(){stopMap();if(orientation!=null)orientation.stop();if(weather!=null)weather.close();if(frameMonitor!=null)frameMonitor.stop();textures.clear();super.onDestroy();}
 
     private void showOemApps(boolean existing){
         newPanel();addRow("‹ Înapoi",()->showSmartConfig(existing));addRow("QF001 · componente din manifest",null);
@@ -761,4 +767,27 @@ public final class NativeV11Activity extends Activity {
             startActivity(intent);
         }catch(RuntimeException ex){notice("Nu există o aplicație de navigație disponibilă.");}
     }
+
+    private void chooseMapMode(boolean existing){
+        String[] names={"Hartă standard","Satelit","Hibrid","Teren"},modes={"normal","satellite","hybrid","terrain"};
+        new android.app.AlertDialog.Builder(this).setTitle("Hartă nativă").setItems(names,(dlg,n)->{scene.assignSmart("nativeMap",names[n],modes[n],existing);closePanel();}).setNegativeButton("Cancel",null).show();
+    }
+    private void openMap(JSONObject action){
+        RectF r=scene.smartBounds(action);if(r==null||r.width()<dp(160)||r.height()<dp(120)){notice("Container prea mic sau inactiv.");return;}
+        String reason=NativeV11Map.unavailable(this);
+        if(!reason.isEmpty()){new android.app.AlertDialog.Builder(this).setTitle("Hartă în container").setMessage(reason+" Poți utiliza aplicația de navigație externă.").setPositiveButton("Navigație externă",(dlg,n)->openNavigation()).setNegativeButton("Cancel",null).show();return;}
+        closePanel();
+        try{mapConfig=action;mapOverlay=new NativeV11Map(this,action.optString("target","normal"),this::stopMap);root.addView(mapOverlay,new FrameLayout.LayoutParams(1,1));checkMap();bringEditorControlsForward();}
+        catch(RuntimeException ex){stopMap();notice("Inițializarea hărții a eșuat.");}
+    }
+    private void checkMap(){
+        if(mapOverlay==null)return;
+        RectF r=scene.smartBounds(mapConfig);if(r==null){stopMap();return;}
+        V11AdaptiveLayout.Box b=workspace();int x=b.x+Math.round(r.left),y=b.y+Math.round(r.top),w=Math.round(r.width()),h=Math.round(r.height());
+        if(w<dp(160)||h<dp(120)){stopMap();return;}
+        FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)mapOverlay.getLayoutParams();
+        if(lp.leftMargin!=x||lp.topMargin!=y||lp.width!=w||lp.height!=h)place(mapOverlay,x,y,w,h);
+        mapOverlay.sync(instruments.position(),instruments.stationary());
+    }
+    private void stopMap(){if(mapOverlay!=null){mapOverlay.release();root.removeView(mapOverlay);mapOverlay=null;}mapConfig=null;}
 }
