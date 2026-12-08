@@ -138,9 +138,9 @@ public final class NativeV11Canvas extends View {
             }
             JSONArray layers=activeLayers(b);
             for(int li=0;li<layers.length();li++){JSONObject l=layers.optJSONObject(li);if(l==null)continue;String show=l.optString("show","none");if(preview&&!eventMatches(show))continue;RectF lr=layerRect(r,l);if(lr.isEmpty()||lr.right<0||lr.bottom<0||lr.left>getWidth()||lr.top>getHeight())continue;int alpha=Math.max(0,Math.min(255,Math.round((float)l.optDouble("opacity",1)*255)));if(alpha==0)continue;if(alpha==255){c.save();c.clipRect(lr);}else c.saveLayerAlpha(lr,alpha);
-            if(!images.draw(c,lr,l.optString("imageKey"),l.optString("imageFit","contain"),255)&&!drawOriginalDesign(c,lr,l.optString("designAsset"))){
+            if((l.optString("kind").equals("o_app")||l.optString("kind").equals("o_app_icon"))||(!images.draw(c,lr,l.optString("imageKey"),l.optString("imageFit","contain"),255)&&!drawOriginalDesign(c,lr,l.optString("designAsset")))){
             if(isFavorite(l))drawFavorites(c,lr,l);
-            else if(l.optString("kind").equals("o_app")||l.optString("kind").equals("o_app_icon"))instruments.drawApp(c,lr,l.optString("target"),l.optString("actionLabel"),(l.optString("kind").equals("o_app_icon")||!l.optBoolean("appShowName",true)),l.optInt("color",resolvedColor("text")));
+            else if(l.optString("kind").equals("o_app")||l.optString("kind").equals("o_app_icon"))drawAppIcon(c,lr,l,l,!l.optString("kind").equals("o_app_icon")&&l.optBoolean("appShowName",true));
             else if(NativeV11Instruments.supports(l.optString("kind")))instruments.draw(c,lr,l.optString("kind"),theme(),l.optInt("variant"),l.optInt("color",resolvedColor("text")));
             drawDecoration(c,lr,l);
             if(l.optString("kind").equals("diamond"))art.draw(c,lr,l.optString("preset"),l.optInt("glass",72),l.optInt("rim",100),false);
@@ -413,7 +413,7 @@ public final class NativeV11Canvas extends View {
     public void clearSmart(){if(smart()==null)return;snapshot();selected.remove("smart");changed();}
     public boolean appShowName(){JSONObject l=layer();return l==null||l.optBoolean("appShowName",true);}
     public void toggleAppName(){JSONObject l=layer();if(l==null)return;snapshot();set(l,"appShowName",!appShowName());changed();}
-    public void clearApp(){JSONObject l=layer();if(l==null)return;snapshot();set(l,"action","Empty");l.remove("target");l.remove("actionLabel");l.remove("imageKey");l.remove("designAsset");changed();}
+    public void clearApp(){JSONObject l=layer();if(l==null)return;snapshot();set(l,"action","Empty");l.remove("target");l.remove("actionLabel");l.remove("imageKey");l.remove("iconSample");l.remove("designAsset");changed();}
     public void assignAction(String action,String target,String label){if(layer()==null)return;snapshot();set(layer(),"action",action);set(layer(),"target",target);set(layer(),"actionLabel",label);changed();}
     private void runAt(float x,float y){
         for(int i=boxes().length()-1;i>=0;i--){JSONObject b=boxes().optJSONObject(i);RectF r=rect(b);if(!r.contains(x,y))continue;
@@ -502,7 +502,31 @@ public final class NativeV11Canvas extends View {
     public void toggleFavoriteFolder(int i,String name){JSONObject item=favoriteItem(i);if(item==null||!hasFolder(favoriteFolders(),name))return;snapshot();JSONArray folders=item.optJSONArray("folders");if(folders==null)folders=new JSONArray().put("folder1");boolean found=false;for(int j=folders.length()-1;j>=0;j--)if(name.equals(folders.optString(j))){folders.remove(j);found=true;}if(!found)folders.put(name);set(item,"folders",folders);changed();}
     public void deleteFavoriteFolder(String name){JSONObject l=layer();JSONArray folders=favoriteFolders();if(l==null||folders.length()<=1||!hasFolder(folders,name))return;snapshot();for(int j=folders.length()-1;j>=0;j--)if(name.equals(folders.optString(j)))folders.remove(j);set(l,"folders",folders);JSONArray list=l.optJSONArray("favorites");if(list!=null)for(int i=0;i<list.length();i++){JSONObject item=list.optJSONObject(i);if(item==null)continue;JSONArray member=item.optJSONArray("folders");if(member==null)member=new JSONArray().put("folder1");for(int j=member.length()-1;j>=0;j--)if(name.equals(member.optString(j)))member.remove(j);set(item,"folders",member);}if(name.equals(l.optString("activeFolder")))set(l,"activeFolder","");favoritePages.remove(l);changed();}
     public void selectFavoriteFolder(String name){JSONObject l=layer();if(l==null||(!name.isEmpty()&&!hasFolder(favoriteFolders(),name)))return;snapshot();set(l,"activeFolder",name);favoritePages.remove(l);changed();}
-    public void setFavoriteIcon(int i,String key){JSONObject item=favoriteItem(i);if(item==null)return;snapshot();if(key.isEmpty())item.remove("imageKey");else set(item,"imageKey",key);changed();}
+    private JSONObject iconOwner(int i){return i<0?layer():favoriteItem(i);}
+    public void setFavoriteIcon(int i,String key){JSONObject item=iconOwner(i);if(item==null)return;snapshot();item.remove("iconSample");if(key.isEmpty())item.remove("imageKey");else set(item,"imageKey",key);changed();}
+    public void chooseIconSample(int i,int sample){JSONObject item=iconOwner(i);if(item==null||sample<0||sample>=19)return;snapshot();item.remove("imageKey");set(item,"iconSample",sample);changed();}
+    public boolean autoCorrectIcon(){JSONObject l=layer();return l==null||l.optBoolean("autoIcon",true);}
+    public void toggleAutoCorrectIcon(){JSONObject l=layer();if(l==null)return;snapshot();set(l,"autoIcon",!autoCorrectIcon());changed();}
+    public double iconNumber(int i,String key){JSONObject item=iconOwner(i);JSONObject q=item==null?null:item.optJSONObject("iconGeometry");double def=key.equals("w")||key.equals("h")?90:5;return q==null?def:q.optDouble(key,def);}
+    public void setIconGeometry(int i,double x,double y,double w,double h){JSONObject item=iconOwner(i);if(item==null||!Double.isFinite(x)||!Double.isFinite(y)||!Double.isFinite(w)||!Double.isFinite(h))return;snapshot();w=Math.max(3,Math.min(100,w));h=Math.max(3,Math.min(100,h));JSONObject q=new JSONObject();set(q,"x",Math.max(0,Math.min(100-w,x)));set(q,"y",Math.max(0,Math.min(100-h,y)));set(q,"w",w);set(q,"h",h);set(item,"iconGeometry",q);changed();}
+    Bitmap sampleIcon(int n){return n>=0&&n<19?iconCache.asset(getContext(),"favorite-icons/"+n+".webp"):null;}
+    private final NativeV11TextureCache iconCache=new NativeV11TextureCache();
+    private void drawAppIcon(Canvas c,RectF cell,JSONObject item,JSONObject layer,boolean showName){
+        RectF slot=new RectF(cell.left,cell.top,cell.right,showName?cell.top+cell.height()*.70f:cell.bottom);
+        JSONObject q=item.optJSONObject("iconGeometry");
+        if(q!=null){double w=Math.max(3,Math.min(100,q.optDouble("w",90))),h=Math.max(3,Math.min(100,q.optDouble("h",90))),x=Math.max(0,Math.min(100-w,q.optDouble("x",5))),y=Math.max(0,Math.min(100-h,q.optDouble("y",5)));slot=new RectF(slot.left+(float)(slot.width()*x/100),slot.top+(float)(slot.height()*y/100),slot.left+(float)(slot.width()*(x+w)/100),slot.top+(float)(slot.height()*(y+h)/100));}
+        boolean auto=layer.optBoolean("autoIcon",true);
+        String fit=auto?"contain":"fill";
+        Bitmap bitmap=images.load(item.optString("imageKey"));if(bitmap==null)bitmap=sampleIcon(item.optInt("iconSample",-1));
+        if(bitmap!=null){assetPaint.setAlpha(255);c.drawBitmap(bitmap,null,NativeV11Images.fit(slot,bitmap.getWidth(),bitmap.getHeight(),fit),assetPaint);}
+        else{
+            android.graphics.drawable.Drawable drawable=instruments.appIcon(item.optString("target"));
+            if(drawable==null){instruments.drawApp(c,cell,item.optString("target"),item.optString("actionLabel"),!showName,layer.optInt("color",resolvedColor("text")));return;}
+            RectF dst=NativeV11Images.fit(slot,drawable.getIntrinsicWidth(),drawable.getIntrinsicHeight(),fit);
+            drawable.setBounds(Math.round(dst.left),Math.round(dst.top),Math.round(dst.right),Math.round(dst.bottom));drawable.draw(c);
+        }
+        if(showName){Paint p=controlPaint;p.setStyle(Paint.Style.FILL);p.setColor(layer.optInt("color",resolvedColor("text")));p.setTypeface(Typeface.DEFAULT);p.setTextAlign(Paint.Align.CENTER);p.setTextSize(Math.max(6,cell.height()*.17f));String label=item.optString("actionLabel");while(p.measureText(label)>cell.width()*.96f&&p.getTextSize()>6)p.setTextSize(p.getTextSize()-1);c.drawText(label,cell.centerX(),cell.bottom-cell.height()*.12f,p);}
+    }
     private RectF favoriteCell(RectF r,JSONObject l,int n){
         int cols=favoriteSetting(l,"cols",3,8),rows=favoriteSetting(l,"rows",2,8);
         int col=favoriteHorizontal(l)?n%cols:n/rows,row=favoriteHorizontal(l)?n/cols:n%rows;
@@ -519,11 +543,7 @@ public final class NativeV11Canvas extends View {
             String bend=l.optString("bend","none");int cols=favoriteSetting(l,"cols",3,8),slot=n-start,col=favoriteHorizontal(l)?slot%cols:slot/favoriteSetting(l,"rows",2,8);
             float angle=bend.equals("none")?0:(float)((bend.equals("left")?-1:1)*Math.max(0,Math.min(60,l.optDouble("angle",0)))*(col/(double)Math.max(1,cols-1)-.5));
             c.rotate(angle,cell.centerX(),cell.centerY());
-            boolean showName=l.optBoolean("appShowName",true);
-            RectF icon=new RectF(cell.left,cell.top,cell.right,showName?cell.top+cell.height()*.70f:cell.bottom);
-            if(images.draw(c,icon,item.optString("imageKey"),"contain",255)){
-                if(showName){Paint q=controlPaint;q.setColor(l.optInt("color",resolvedColor("text")));q.setTypeface(Typeface.DEFAULT);q.setTextAlign(Paint.Align.CENTER);q.setTextSize(Math.max(6,cell.height()*.17f));String label=item.optString("actionLabel");while(q.measureText(label)>cell.width()*.96f&&q.getTextSize()>6)q.setTextSize(q.getTextSize()-1);c.drawText(label,cell.centerX(),cell.bottom-cell.height()*.12f,q);}
-            }else instruments.drawApp(c,cell,item.optString("target"),item.optString("actionLabel"),!showName,l.optInt("color",resolvedColor("text")));
+            drawAppIcon(c,cell,item,l,l.optBoolean("appShowName",true));
             c.restore();
         }
     }
