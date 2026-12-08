@@ -95,9 +95,13 @@ final class NativeV11Instruments {
  private String ref(String id,int theme,int v,String tag){JSONObject layout=layouts.optJSONObject(theme+":"+id+":"+v);JSONArray a=layout==null?null:layout.optJSONArray("images");if(a!=null)for(int i=0;i<a.length();i++){JSONObject x=a.optJSONObject(i);if(x!=null&&tag.equals(x.optString("tag"))){String n=x.optString("name");return n.equals("theme2sek_x")?"analog_clock_sec1":n;}}return "";}
  private void image(Canvas c,RectF r,String key,float angle){Bitmap b=bitmap(key);if(b==null)return;float scale=Math.min(r.width()/b.getWidth(),r.height()/b.getHeight());float w=b.getWidth()*scale,h=b.getHeight()*scale;RectF dst=new RectF(r.centerX()-w/2,r.centerY()-h/2,r.centerX()+w/2,r.centerY()+h/2);c.save();c.rotate(angle,r.centerX(),r.centerY());p.setColor(Color.WHITE);p.setAlpha(255);c.drawBitmap(b,null,dst,p);c.restore();}
  private final android.util.LruCache<String,android.graphics.drawable.Drawable> appIcons=new android.util.LruCache<>(32);
- void drawApp(Canvas c,RectF r,String target,String label,boolean iconOnly,int color){
+ android.graphics.drawable.Drawable appIcon(String target){
   android.graphics.drawable.Drawable icon=appIcons.get(target);
   if(icon==null&&!target.isEmpty())try{android.content.ComponentName name=android.content.ComponentName.unflattenFromString(target);if(name!=null){icon=ctx.getPackageManager().getActivityIcon(name);appIcons.put(target,icon);}}catch(Exception ignored){}
+  return icon;
+ }
+ void drawApp(Canvas c,RectF r,String target,String label,boolean iconOnly,int color){
+  android.graphics.drawable.Drawable icon=appIcon(target);
   if(icon==null){text(c,r,target.isEmpty()?"Alege aplicația":"Aplicație indisponibilă",color,.34f);return;}
   float size=Math.min(r.width(),r.height()*(iconOnly?.9f:.68f));float cy=iconOnly?r.centerY():r.top+r.height()*.35f;
   icon.setBounds(Math.round(r.centerX()-size/2),Math.round(cy-size/2),Math.round(r.centerX()+size/2),Math.round(cy+size/2));icon.draw(c);
