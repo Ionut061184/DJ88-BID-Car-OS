@@ -428,6 +428,10 @@ public final class NativeV11Activity extends Activity {
             if(!scene.layerString("target","").isEmpty()){
                 textField("Rename",scene.layerString("actionLabel",""),v->{if(!v.trim().isEmpty())scene.setLayerString("actionLabel",v.trim());});
                 if(scene.layerKind().equals("o_app"))addRow("Show name · "+(scene.appShowName()?"Da":"Nu"),()->{scene.toggleAppName();showLayerProperties();});
+                addRow("To change the icon · galerie",()->showIconGallery(-1));
+                addRow("Dimensiuni iconiță",()->showIconGeometry(-1));
+                addRow("AutoCorrect icon · "+(scene.autoCorrectIcon()?"Da":"Nu"),()->{scene.toggleAutoCorrectIcon();showLayerProperties();});
+                addRow("Pictogramă originală Android",()->{scene.setFavoriteIcon(-1,"");showLayerProperties();});
                 addRow("Clear selection",()->confirm("Elimini aplicația aleasă?",()->{scene.clearApp();showLayerProperties();}));
             }
         }
@@ -924,15 +928,37 @@ public final class NativeV11Activity extends Activity {
         addRow("Screen Orientation · "+scene.layerString("orientation",scene.layerKind().equals("o_favorite_h")?"horizontal":"vertical"),()->new android.app.AlertDialog.Builder(this).setTitle("Screen Orientation").setItems(new String[]{"Horizontally","Vertical"},(d,i)->{scene.setLayerString("orientation",i==0?"horizontal":"vertical");showFavoriteLayout();}).show());
         addRow("Infinite scrolling · "+(scene.favoriteInfinite()?"Da":"Nu"),()->{scene.toggleFavoriteInfinite();showFavoriteLayout();});
         addRow("Show name · "+(scene.appShowName()?"Da":"Nu"),()->{scene.toggleAppName();showFavoriteLayout();});
+        addRow("AutoCorrect icon · "+(scene.autoCorrectIcon()?"Da":"Nu"),()->{scene.toggleAutoCorrectIcon();showFavoriteLayout();});
         addRow("Bending · "+scene.layerString("bend","none"),()->new android.app.AlertDialog.Builder(this).setTitle("Bending").setItems(new String[]{"None","Left","Right"},(d,i)->{scene.setLayerString("bend",new String[]{"none","left","right"}[i]);showFavoriteLayout();}).show());
         boxField("Angle of bending · 0–60°",Double.toString(scene.layerNumber("angle",0)),v->{try{double x=Double.parseDouble(v.replace(',','.'));if(Double.isFinite(x))scene.setLayerNumber("angle",Math.max(0,Math.min(60,x)));}catch(NumberFormatException e){notice("Unghi invalid");}},this::showFavoriteLayout);
         addRow("Derulare: glisează în container în modul previzualizare.",null);
         addRow("OK",this::closePanel);
     }
+    private void showIconGallery(int index){
+        Runnable back=index<0?this::showLayerProperties:()->showFavoriteOptions(index);
+        newPanel();addRow("‹ Înapoi",back);addRow("total icons 19 · originale V11",null);
+        for(int start=0;start<19;start+=4){
+            LinearLayout row=new LinearLayout(this);row.setOrientation(LinearLayout.HORIZONTAL);rows.addView(row,new LinearLayout.LayoutParams(-1,dp(54)));
+            for(int j=start;j<Math.min(19,start+4);j++){final int sample=j;ImageView icon=new ImageView(this);icon.setImageBitmap(scene.sampleIcon(sample));icon.setScaleType(ImageView.ScaleType.FIT_CENTER);icon.setContentDescription("Icon "+(sample+1));icon.setBackground(glass(true));row.addView(icon,new LinearLayout.LayoutParams(0,-1,1));icon.setOnClickListener(v->{scene.chooseIconSample(index,sample);back.run();});}
+        }
+        addRow("Importă pictogramă proprie",()->{if(index<0){pickImage(PICK_LAYER);return;}JSONObject item=scene.favoriteApps().optJSONObject(index);if(item!=null){favoriteIconIndex=index;favoriteIconTarget=item.optString("target");pickImage(PICK_FAVORITE);}});
+        addRow("Pictogramă originală Android",()->{scene.setFavoriteIcon(index,"");back.run();});
+    }
+    private void showIconGeometry(int index){
+        Runnable back=index<0?this::showLayerProperties:()->showFavoriteOptions(index);
+        newPanel();addRow("‹ Înapoi",back);addRow("Dimensiuni iconiță (%)",null);
+        final String[] keys={"x","y","w","h"};final EditText[] fields=new EditText[4];
+        for(int j=0;j<4;j++){addRow(keys[j].toUpperCase(java.util.Locale.ROOT),null);EditText e=new EditText(this);e.setSingleLine(true);e.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);e.setText(Double.toString(scene.iconNumber(index,keys[j])));rows.addView(e);fields[j]=e;}
+        addRow("Reset dimensiuni",()->{String[] values={"5","5","90","90"};for(int j=0;j<4;j++)fields[j].setText(values[j]);});
+        addRow("Cancel",back);
+        addRow("OK",()->{try{double[] n=new double[4];for(int j=0;j<4;j++){n[j]=Double.parseDouble(fields[j].getText().toString().replace(',','.'));if(!Double.isFinite(n[j]))throw new NumberFormatException();}scene.setIconGeometry(index,n[0],n[1],n[2],n[3]);back.run();}catch(NumberFormatException e){notice("Valori invalide");}});
+    }
     private void showFavoriteOptions(int index){
         JSONObject item=scene.favoriteApps().optJSONObject(index);if(item==null){showFavorites();return;}
         newPanel();addRow("‹ Înapoi",this::showFavorites);
         boxField("Rename",item.optString("actionLabel"),v->scene.renameFavorite(index,v),()->showFavoriteOptions(index));
+        addRow("To change the icon · galerie",()->showIconGallery(index));
+        addRow("Dimensiuni iconiță",()->showIconGeometry(index));
         addRow("Change icon · import imagine",()->{favoriteIconIndex=index;favoriteIconTarget=item.optString("target");pickImage(PICK_FAVORITE);});
         addRow("Pictogramă originală Android",()->{scene.setFavoriteIcon(index,"");showFavoriteOptions(index);});
         addRow("Change folder",()->showFavoriteFolders(index));
