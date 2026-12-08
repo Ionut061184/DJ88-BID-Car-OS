@@ -97,3 +97,19 @@ for category,items in (("icons",clp9["icons"]),("frames",frames)):
 (dest/"instrument-layouts.json").write_text(json.dumps(clp9["layouts"]),encoding="utf-8")
 (dest/"instrument-gauge.json").write_text(json.dumps(gauge),encoding="utf-8")
 print("170 original icons, 166 layouts and 42 speed frames preserved.")
+
+# Preserve the 19 V11 favorite icon samples byte-for-byte.
+fav=json.JSONDecoder().raw_decode(source.split("favIcons=",1)[1])[0]
+assert len(fav)==19
+fav_hashes={}
+for i,uri in enumerate(fav):
+    prefix,payload=uri.split(",",1)
+    assert prefix=="data:image/webp;base64"
+    raw=base64.b64decode(payload,validate=True)
+    name=f"favorite-icons/{i}.webp"
+    target=dest/name
+    target.parent.mkdir(exist_ok=True)
+    target.write_bytes(raw)
+    fav_hashes[name]=hashlib.sha256(raw).hexdigest()
+(dest/"favorite-icons-sha256.json").write_text(json.dumps(fav_hashes),encoding="utf-8")
+print("19 original V11 favorite icons extracted.")
