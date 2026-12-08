@@ -80,7 +80,25 @@ public class NativeV11SmokeTest {
                     assertEquals(40,box(s).getDouble("x"),.6);
                     assertTrue(s.hasSelection());s.setBoxNumber("opacity",1);
                     s.setBoxNumber("w",30);s.setBoxNumber("h",30);
+                    // Fine controls move a layer by one physical pixel, never resize its container.
+                    s.setLayerNumber("w",60);s.setLayerNumber("h",60);s.setLayerNumber("x",20);s.setLayerNumber("y",20);
+                    double containerX=box(s).getDouble("x"),containerW=box(s).getDouble("w"),layerX=s.layerNumber("x",0);
                     capture(activity,"v11-container-selected.png");
+                    Field fineField=NativeV11Canvas.class.getDeclaredField("fineButtons");fineField.setAccessible(true);
+                    RectF[] fine=(RectF[])fineField.get(s);
+                    int safe=Math.round(44*activity.getResources().getDisplayMetrics().density);
+                    for(int i=0;i<8;i++){assertFalse("All eight arrows available at 1280x720",fine[i].isEmpty());assertTrue(fine[i].left>=safe&&fine[i].right<=s.getWidth()-safe);for(int j=0;j<i;j++)assertFalse(RectF.intersects(fine[i],fine[j]));}
+                    touch(s,fine[4].centerX(),fine[4].centerY(),fine[4].centerX(),fine[4].centerY());
+                    assertEquals(1,(s.layerNumber("x",0)-layerX)*s.getWidth()*containerW/10000,.05);
+                    assertEquals(containerX,box(s).getDouble("x"),.001);assertEquals(containerW,box(s).getDouble("w"),.001);
+                    assertEquals(60,s.layerNumber("w",0),.001);
+                    s.toggleContentEditing();assertTrue(s.editingContent());
+                    float bx=(float)(box(s).getDouble("x")*s.getWidth()/100),by=(float)(box(s).getDouble("y")*s.getHeight()/100),bw=(float)(containerW*s.getWidth()/100),bh=(float)(box(s).getDouble("h")*s.getHeight()/100);
+                    float right=bx+bw*(float)(s.layerNumber("x",0)+s.layerNumber("w",0))/100,midY=by+bh*.5f;
+                    touch(s,right,midY,right+bw*.1f,midY);
+                    assertEquals(70,s.layerNumber("w",0),.6);assertEquals(60,s.layerNumber("h",0),.001);assertEquals(containerW,box(s).getDouble("w"),.001);
+                    s.toggleContentEditing();
+                    capture(activity,"v11-content-resized.png");
                     Field f=NativeV11Canvas.class.getDeclaredField("contextButtons");f.setAccessible(true);
                     RectF[] controls=(RectF[])f.get(s);RectF settings=controls[0];
                     assertFalse(settings.isEmpty());touch(s,settings.centerX(),settings.centerY(),settings.centerX(),settings.centerY());
