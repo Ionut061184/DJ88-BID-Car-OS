@@ -143,6 +143,7 @@ public final class NativeV11Activity extends Activity {
     private void showTypes(String key){
         lastWidgetCategory=key;
         newPanel();
+        addRow("Home Screen theme · "+themeName(scene.theme()),this::showThemes);
         addRow("Categorii widgeturi",null);
         Iterator<String> categories=catalog.keys();
         while(categories.hasNext()){
@@ -158,18 +159,23 @@ public final class NativeV11Activity extends Activity {
             String id=item.optString("id"),label=item.optString("name");
             JSONArray counts=item.optJSONArray("counts");
             // Match V11: at least one entry, even for types with zero declared variants.
-            int count=Math.max(1,counts==null?1:counts.optInt(1,1));
+            int count=Math.max(1,counts==null?1:counts.optInt(scene.theme()-1,1));
             for(int j=0;j<count;j++){
                 final int variant=j;
                 boolean supported=id.equals("text")||NativeV11Instruments.supports(id);
+                final int theme=scene.theme();
                 Bitmap preview=art.original("previews/"+id+":"+variant,true);
                 View image;
-                if(preview!=null){
+                if(instruments.hasSourceArtwork(id,theme,variant)){
+                    image=new View(this){@Override protected void onDraw(Canvas canvas){
+                        instruments.drawSourcePreview(canvas,new RectF(0,0,getWidth(),getHeight()),id,theme,variant);
+                    }};
+                }else if(preview!=null){
                     ImageView iv=new ImageView(this);
                     iv.setImageBitmap(preview);iv.setScaleType(ImageView.ScaleType.FIT_CENTER);image=iv;
                 }else if(NativeV11Instruments.supports(id)){
                     image=new View(this){@Override protected void onDraw(Canvas canvas){
-                        instruments.draw(canvas,new RectF(0,0,getWidth(),getHeight()),id,2,variant,0xffeee5db);
+                        instruments.draw(canvas,new RectF(0,0,getWidth(),getHeight()),id,theme,variant,0xffeee5db);
                     }};
                 }else{
                     TextView fallback=new TextView(this);fallback.setGravity(Gravity.CENTER);fallback.setTextColor(0xffaeb9c4);fallback.setTextSize(11);
@@ -189,6 +195,7 @@ public final class NativeV11Activity extends Activity {
         addRow("Straturi și grupuri",()->{closePanel();edge="right";showProperties();refreshArrows();});
         addRow("＋ Smart Container",()->showSmartConfig(false));
         addRow("GPS · activează datele reale",this::enableGps);
+        addRow("Home Screen theme",this::showThemes);
         addRow("Culori",this::showColors);
         addRow("Fundaluri",this::showWallpapers);
         addRow("Pagini",()->{closePanel();edge="bottom";showPages();refreshArrows();});
@@ -509,4 +516,17 @@ public final class NativeV11Activity extends Activity {
     }
     @Override protected void onResume(){super.onResume();ticks.removeCallbacks(tick);ticks.post(tick);if(gps!=null&&checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)==android.content.pm.PackageManager.PERMISSION_GRANTED)gps.start();}
     @Override protected void onPause(){ticks.removeCallbacks(tick);if(gps!=null)gps.stop();super.onPause();}
+
+    private String themeName(int n){return "Theme "+new String[]{"One","Two","Three"}[Math.max(1,Math.min(3,n))-1];}
+    private void showThemes(){
+        newPanel();addRow("Home Screen theme",null);
+        for(int n=1;n<=3;n++){final int value=n;
+            addRow((scene.theme()==value?"✓ ":"")+themeName(value),()->confirm("To apply the theme?",()->{
+                scene.setTheme(value);
+                if(!scene.save())notice("Salvare nereușită");
+                if(edge.equals("left"))showCategories();else showMainMenu();
+            }));
+        }
+        addRow("‹",()->{if(edge.equals("left"))showCategories();else showMainMenu();});
+    }
 }

@@ -52,6 +52,8 @@ public final class NativeV11Canvas extends View {
     private void snapshot(){remember(state.toString());}
     private void changed(){invalidate();}
     private void deselect(){selected=null;layerIndex=0;changed();}
+    public int theme(){return Math.max(1,Math.min(3,state.optInt("theme",2)));}
+    public void setTheme(int theme){if(theme<1||theme>3||theme==theme())return;snapshot();set(state,"theme",theme);changed();}
     public void loadSaved(){JSONObject j=parse(prefs.getString("saved",""));if(valid(j))state=j;deselect();}
     public boolean save(){String old=prefs.getString("saved",null);SharedPreferences.Editor e=prefs.edit();if(old!=null)e.putString("previous",old);return e.putString("saved",state.toString()).commit();}
     public void recover(){JSONObject j=parse(prefs.getString("previous",prefs.getString("saved","")));if(valid(j)){snapshot();state=j;deselect();}}
@@ -106,7 +108,7 @@ public final class NativeV11Canvas extends View {
             }
             JSONArray layers=activeLayers(b);
             for(int li=0;li<layers.length();li++){JSONObject l=layers.optJSONObject(li);if(l==null)continue;String show=l.optString("show","none");if(preview&&!eventMatches(show))continue;RectF lr=layerRect(r,l);c.saveLayerAlpha(lr,Math.round((float)l.optDouble("opacity",1)*255));
-            if(NativeV11Instruments.supports(l.optString("kind")))instruments.draw(c,lr,l.optString("kind"),2,l.optInt("variant"),resolvedColor("text"));
+            if(NativeV11Instruments.supports(l.optString("kind")))instruments.draw(c,lr,l.optString("kind"),theme(),l.optInt("variant"),resolvedColor("text"));
             if(l.optString("kind").equals("diamond"))art.draw(c,lr,l.optString("preset"),l.optInt("glass",72),l.optInt("rim",100),false);
             if(l.optString("kind").equals("text")){
                 c.save();c.clipRect(lr);p.setColor(l.optInt("color",resolvedColor("text")));p.setStyle(Paint.Style.FILL);p.setTextAlign(Paint.Align.CENTER);p.setTypeface(Typeface.create(l.optString("fontFamily","sans-serif"),Typeface.NORMAL));p.setTextSize(Math.max(dp(7),lr.height()*(float)l.optDouble("font",30)/100f));String text=l.optString("text");while(p.measureText(text)>lr.width()*.96f&&p.getTextSize()>dp(7))p.setTextSize(p.getTextSize()-1);c.drawText(text,lr.centerX(),lr.centerY()-(p.ascent()+p.descent())/2,p);c.restore();

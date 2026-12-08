@@ -22,6 +22,18 @@ final class NativeV11Instruments {
  boolean stationary(){return fix!=null&&stableSince>=0&&android.os.SystemClock.elapsedRealtime()-stableSince>=3000;}
  private JSONObject read(String name){try(InputStream in=ctx.getAssets().open("v11_native/"+name)){ByteArrayOutputStream o=new ByteArrayOutputStream();byte[] b=new byte[4096];int n;while((n=in.read(b))!=-1)o.write(b,0,n);return new JSONObject(new String(o.toByteArray(),StandardCharsets.UTF_8));}catch(Exception e){return new JSONObject();}}
  private Bitmap bitmap(String key){String name=index.optString(key);if(name.isEmpty()&&key.startsWith("icons/")){JSONObject originals=read("original-assets.json");name=originals.optString("CLP11/"+key.substring(6));}if(name.isEmpty()||name.endsWith(".svg"))return null;Bitmap b=cache.get(name);if(b!=null)return b;try(InputStream in=ctx.getAssets().open("v11_native/"+name)){b=BitmapFactory.decodeStream(in);if(b!=null)cache.put(name,b);return b;}catch(IOException e){return null;}}
+ private JSONArray sourceImages(String id,int theme,int v){JSONObject l=layouts.optJSONObject(theme+":"+id+":"+v);return l==null?null:l.optJSONArray("images");}
+ boolean hasSourceArtwork(String id,int theme,int v){JSONArray a=sourceImages(id,theme,v);if(a==null)return false;for(int k=0;k<a.length();k++){JSONObject x=a.optJSONObject(k);if(x!=null&&bitmap("icons/"+x.optString("name"))!=null)return true;}return false;}
+ void drawSourcePreview(Canvas c,RectF r,String id,int theme,int v){
+  JSONArray a=sourceImages(id,theme,v);if(a==null)return;
+  if(id.equals("d_analog_clock")){for(String tag:new String[]{"analog_face","analog_circle","analog_hours","analog_min","analog_sec"})image(c,r,"icons/"+ref(id,theme,v,tag),0);return;}
+  if(id.equals("s_analog_speed")){image(c,r,"icons/"+ref(id,theme,v,"km_speed"),0);image(c,r,"icons/"+ref(id,theme,v,"strelka_speed"),0);return;}
+  if(id.equals("n_compass")&&v==0){image(c,r,"icons/"+ref(id,theme,v,"face_compass"),0);image(c,r,"icons/"+ref(id,theme,v,"strelka_compass"),0);return;}
+  if(id.equals("a_battery")){image(c,r,"icons/"+ref(id,theme,v,"image100"),0);return;}
+  if(id.equals("a_bluetooth")){image(c,r,"icons/"+ref(id,theme,v,"bluetooth_off"),0);return;}
+  if(id.equals("a_wi_fi")){image(c,r,"icons/"+ref(id,theme,v,"wifi_off"),0);return;}
+  for(int k=0;k<a.length();k++){JSONObject x=a.optJSONObject(k);if(x!=null&&bitmap("icons/"+x.optString("name"))!=null){image(c,r,"icons/"+x.optString("name"),0);return;}}
+ }
  private String ref(String id,int theme,int v,String tag){JSONObject layout=layouts.optJSONObject(theme+":"+id+":"+v);JSONArray a=layout==null?null:layout.optJSONArray("images");if(a!=null)for(int i=0;i<a.length();i++){JSONObject x=a.optJSONObject(i);if(x!=null&&tag.equals(x.optString("tag"))){String n=x.optString("name");return n.equals("theme2sek_x")?"analog_clock_sec1":n;}}return "";}
  private void image(Canvas c,RectF r,String key,float angle){Bitmap b=bitmap(key);if(b==null)return;float scale=Math.min(r.width()/b.getWidth(),r.height()/b.getHeight());float w=b.getWidth()*scale,h=b.getHeight()*scale;RectF dst=new RectF(r.centerX()-w/2,r.centerY()-h/2,r.centerX()+w/2,r.centerY()+h/2);c.save();c.rotate(angle,r.centerX(),r.centerY());p.setColor(Color.WHITE);p.setAlpha(255);c.drawBitmap(b,null,dst,p);c.restore();}
  private void text(Canvas c,RectF r,String t,int color,float size){p.setColor(color);p.setStyle(Paint.Style.FILL);p.setTypeface(Typeface.DEFAULT);p.setTextAlign(Paint.Align.CENTER);p.setTextSize(Math.max(8,r.height()*size));while(p.measureText(t)>r.width()*.96f&&p.getTextSize()>8)p.setTextSize(p.getTextSize()-1);c.drawText(t,r.centerX(),r.centerY()-(p.ascent()+p.descent())/2,p);}
@@ -42,7 +54,7 @@ final class NativeV11Instruments {
  case "speed_fon":image(c,r,"icons/speed_fon",0);break;
  case "s_speed":text(c,r,Float.isNaN(kmh)?"—":Integer.toString(Math.round(kmh)),color,.58f);break;
  case "n_altitude":text(c,r,fix!=null&&fix.hasAltitude()?Math.round(fix.getAltitude())+" m":"—",color,.4f);break;
- case "n_compass":if(v==0){image(c,r,"icons/compass",0);if(fix!=null&&fix.hasBearing())image(c,r,"icons/compassNeedle",fix.getBearing());}else text(c,r,fix!=null&&fix.hasBearing()?new String[]{"N","NE","E","SE","S","SW","W","NW"}[Math.round(fix.getBearing()/45)%8]:"—",color,.4f);break;
+ case "n_compass":if(v==0){image(c,r,"icons/"+ref(id,theme,v,"face_compass"),0);if(fix!=null&&fix.hasBearing())image(c,r,"icons/"+ref(id,theme,v,"strelka_compass"),fix.getBearing());}else text(c,r,fix!=null&&fix.hasBearing()?new String[]{"N","NE","E","SE","S","SW","W","NW"}[Math.round(fix.getBearing()/45)%8]:"—",color,.4f);break;
  }
  if((id.equals("s_analog_speed")||id.equals("speedometer"))&&Float.isNaN(kmh))text(c,new RectF(r.left,r.bottom-r.height()*.22f,r.right,r.bottom),"GPS —",color,.55f);
  c.restore();
