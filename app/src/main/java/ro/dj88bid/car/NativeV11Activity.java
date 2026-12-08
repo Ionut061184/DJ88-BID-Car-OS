@@ -44,11 +44,13 @@ public final class NativeV11Activity extends Activity {
     private int diamondIntent=0;
     private JSONObject importShapeDraft;
     private boolean importShapeCreate;
-    private static final int PICK_SHAPE=7110,PICK_LAYER=7111,PICK_VIDEO=7112,PICK_WALL=7113,EXPORT_JSON=7130,IMPORT_JSON=7131,EXPORT_ZIP=7132,IMPORT_ZIP=7133;
+    private static final int PICK_SHAPE=7110,PICK_LAYER=7111,PICK_VIDEO=7112,PICK_WALL=7113,PICK_FAVORITE=7114,EXPORT_JSON=7130,IMPORT_JSON=7131,EXPORT_ZIP=7132,IMPORT_ZIP=7133;
     private final java.util.concurrent.ExecutorService transferWorker=java.util.concurrent.Executors.newSingleThreadExecutor();
     private android.app.AlertDialog transferDialog;
     private boolean transferBusy,transferDestroyed;
     private boolean videoReplace;
+    private int favoriteIconIndex=-1;
+    private String favoriteIconTarget="";
     private JSONObject videoConfig;
     private NativeV11LocalVideo videoOverlay;
     private int dp(float v){return Math.round(v*getResources().getDisplayMetrics().density);}
@@ -754,12 +756,13 @@ public final class NativeV11Activity extends Activity {
         if(request==PICK_VIDEO){if(result==RESULT_OK&&data!=null&&data.getData()!=null&&"content".equals(data.getData().getScheme())){
             try{android.net.Uri uri=data.getData();getContentResolver().takePersistableUriPermission(uri,android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION);scene.assignSmart("localVideo","Video local",uri.toString(),videoReplace);closePanel();}
             catch(RuntimeException ex){notice("Accesul persistent la video nu este disponibil.");}}return;}
-        if(request!=PICK_LAYER&&request!=PICK_SHAPE&&request!=PICK_WALL)return;
+        if(request!=PICK_LAYER&&request!=PICK_SHAPE&&request!=PICK_WALL&&request!=PICK_FAVORITE)return;
         if(result!=RESULT_OK||data==null||data.getData()==null){importShapeDraft=null;return;}
         try{
             String key=scene.imageStore().importImage(data.getData());
             if(request==PICK_WALL){scene.selectWallpaper("import:"+key);closePanel();}
             else if(request==PICK_SHAPE&&importShapeDraft!=null){JSONObject draft=importShapeDraft;importShapeDraft=null;shapePut(draft,"imageKey",key);shapePut(draft,"fill","image");shapePut(draft,"fit","contain");showShapeEditor(importShapeCreate,draft);}
+            else if(request==PICK_FAVORITE){JSONObject item=scene.favoriteApps().optJSONObject(favoriteIconIndex);if(item!=null&&favoriteIconTarget.equals(item.optString("target"))){scene.setFavoriteIcon(favoriteIconIndex,key);showFavoriteOptions(favoriteIconIndex);}favoriteIconIndex=-1;favoriteIconTarget="";}
             else if(request==PICK_LAYER&&scene.hasSelection()){scene.assignLayerImage(key);showLayerProperties();}
         }catch(Exception ex){notice("Import nereușit: "+ex.getMessage());importShapeDraft=null;}
     }
@@ -921,6 +924,8 @@ public final class NativeV11Activity extends Activity {
         addRow("Screen Orientation · "+scene.layerString("orientation",scene.layerKind().equals("o_favorite_h")?"horizontal":"vertical"),()->new android.app.AlertDialog.Builder(this).setTitle("Screen Orientation").setItems(new String[]{"Horizontally","Vertical"},(d,i)->{scene.setLayerString("orientation",i==0?"horizontal":"vertical");showFavoriteLayout();}).show());
         addRow("Infinite scrolling · "+(scene.favoriteInfinite()?"Da":"Nu"),()->{scene.toggleFavoriteInfinite();showFavoriteLayout();});
         addRow("Show name · "+(scene.appShowName()?"Da":"Nu"),()->{scene.toggleAppName();showFavoriteLayout();});
+        addRow("Bending · "+scene.layerString("bend","none"),()->new android.app.AlertDialog.Builder(this).setTitle("Bending").setItems(new String[]{"None","Left","Right"},(d,i)->{scene.setLayerString("bend",new String[]{"none","left","right"}[i]);showFavoriteLayout();}).show());
+        boxField("Angle of bending · 0–60°",Double.toString(scene.layerNumber("angle",0)),v->{try{double x=Double.parseDouble(v.replace(',','.'));if(Double.isFinite(x))scene.setLayerNumber("angle",Math.max(0,Math.min(60,x)));}catch(NumberFormatException e){notice("Unghi invalid");}},this::showFavoriteLayout);
         addRow("Derulare: glisează în container în modul previzualizare.",null);
         addRow("OK",this::closePanel);
     }
@@ -928,13 +933,29 @@ public final class NativeV11Activity extends Activity {
         JSONObject item=scene.favoriteApps().optJSONObject(index);if(item==null){showFavorites();return;}
         newPanel();addRow("‹ Înapoi",this::showFavorites);
         boxField("Rename",item.optString("actionLabel"),v->scene.renameFavorite(index,v),()->showFavoriteOptions(index));
+        addRow("Change icon · import imagine",()->{favoriteIconIndex=index;favoriteIconTarget=item.optString("target");pickImage(PICK_FAVORITE);});
+        addRow("Pictogramă originală Android",()->{scene.setFavoriteIcon(index,"");showFavoriteOptions(index);});
+        addRow("Change folder",()->showFavoriteFolders(index));
         addRow("Mută înainte",()->{scene.moveFavorite(index,-1);showFavorites();});
         addRow("Mută după",()->{scene.moveFavorite(index,1);showFavorites();});
         addRow("Delete · elimină din favorite",()->confirm("Elimini aplicația din favorite, fără dezinstalare?",()->{scene.removeFavorite(index);showFavorites();}));
     }
+    private void showFavoriteFolders(int index){
+        newPanel();addRow("‹ Înapoi",index<0?this::showFavorites:()->showFavoriteOptions(index));
+        boxField("NEW FOLDER","",v->{if(!scene.addFavoriteFolder(v))notice("Nume invalid, duplicat sau limită atinsă");},()->showFavoriteFolders(index));
+        JSONArray folders=scene.favoriteFolders();
+        if(index<0)addRow("All folders",()->{scene.selectFavoriteFolder("");showFavorites();});
+        for(int i=0;i<folders.length();i++){String name=folders.optString(i);
+            if(index<0)addRow(name,()->{scene.selectFavoriteFolder(name);showFavorites();});
+            else addRow((scene.inFavoriteFolder(index,name)?"✓ ":"○ ")+name,()->{scene.toggleFavoriteFolder(index,name);showFavoriteFolders(index);});
+            if(folders.length()>1)addRow("✕ "+name,()->confirm("Ștergi folderul, fără a elimina aplicațiile?",()->{scene.deleteFavoriteFolder(name);showFavoriteFolders(index);}));
+        }
+        addRow("OK",index<0?this::showFavorites:()->showFavoriteOptions(index));
+    }
     private void showFavorites(){
         edge="right";newPanel();addRow("‹ Înapoi",this::showLayerProperties);addRow("Favorite · maximum 30 aplicații",null);
         addRow("Configurare grilă / derulare",this::showFavoriteLayout);
+        addRow("Active favorite folder · "+scene.layerString("activeFolder","All folders"),()->showFavoriteFolders(-1));
         JSONArray list=scene.favoriteApps();
         for(int n=0;n<list.length();n++){final int index=n;JSONObject item=list.optJSONObject(n);if(item!=null)addRow(item.optString("actionLabel"),()->showFavoriteOptions(index));}
         addRow("＋ Adaugă aplicație",()->{newPanel();addRow("‹ Înapoi",this::showFavorites);for(android.content.pm.ResolveInfo info:installedApps()){
