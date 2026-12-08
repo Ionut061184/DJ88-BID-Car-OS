@@ -20,6 +20,7 @@ public final class NativeV11Activity extends Activity {
     private JSONObject catalog;
     private final Map<String,View> controls=new LinkedHashMap<>();
     private boolean full=true;
+    private NativeV11Canvas scene;
     private int dp(float v){return Math.round(v*getResources().getDisplayMetrics().density);}
     @Override public void onCreate(Bundle state){
         super.onCreate(state);
@@ -38,11 +39,13 @@ public final class NativeV11Activity extends Activity {
             catalog=new JSONObject(new String(out.toByteArray(),StandardCharsets.UTF_8));
         }catch(Exception e){Toast.makeText(this,"Catalogul V11 indisponibil",Toast.LENGTH_LONG).show();finish();return;}
         root.addView(artwork,new FrameLayout.LayoutParams(-1,-1));
-        artwork.setOnClickListener(v->closePanel());
-        hot("Undo",()->notice("Undo: încă neportat"),false);
-        hot("Redo",()->notice("Redo: încă neportat"),false);
-        hot("Salvare",()->notice("Salvarea temelor: încă neportată"),false);
-        hot("Șterge",()->notice("Niciun container selectat"),false);
+        scene=new NativeV11Canvas(this,()->closePanel());
+        root.addView(scene,new FrameLayout.LayoutParams(-1,-1));
+        scene.loadSaved();
+        hot("Undo",()->scene.undo(),true);
+        hot("Redo",()->scene.redo(),true);
+        hot("Salvare",this::showSave,true);
+        hot("Șterge",()->{if(!scene.hasSelection()){notice("Selectează un container.");return;}confirm("Ștergi containerul selectat?",()->{scene.delete();closePanel();});},true);
         hot("Meniu",()->toggle("top"),true);
         arrow("left","Catalog widgeturi");arrow("right","Straturi și proprietăți");arrow("bottom","Variante și pagini");
         root.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,orr,ob)->{if(r-l!=orr-ol||b-t!=ob-ot)root.post(this::layoutControls);});
@@ -91,7 +94,8 @@ public final class NativeV11Activity extends Activity {
     private void toggle(String name){if(edge.equals(name)){closePanel();return;}closePanel();edge=name;
         if(name.equals("left"))showCategories();
         else if(name.equals("top"))showMainMenu();
-        else {newPanel();addRow(name.equals("right")?"Straturi și proprietăți":"Variante și pagini",null);addRow("Portare nativă în curs — nicio funcție simulată",null);}
+        else if(name.equals("bottom"))showPages();
+        else showProperties();
         refreshArrows();
     }
     private LinearLayout rows;
@@ -123,12 +127,57 @@ public final class NativeV11Activity extends Activity {
     private void showTypes(String key){
         newPanel();addRow("‹ Înapoi",this::showCategories);addRow(key,null);
         JSONArray array=catalog.optJSONArray(key);if(array==null)return;
-        for(int i=0;i<array.length();i++){JSONObject item=array.optJSONObject(i);if(item!=null)addRow(item.optString("name"),null);}
-        addRow("Inventar V11; previzualizările și adăugarea widgeturilor nu sunt încă portate.",null);
+        for(int i=0;i<array.length();i++){
+            JSONObject item=array.optJSONObject(i);if(item==null)continue;
+            String id=item.optString("id"),label=item.optString("name");
+            JSONArray counts=item.optJSONArray("counts");
+            int count=Math.max(1,counts==null?1:counts.optInt(1,1));
+            for(int j=0;j<count;j++){
+                final int variant=j;
+                boolean supported=id.equals("text");
+                addRow(label+(count>1?" "+j:""),supported?()->{scene.add("text",variant);closePanel();}:null);
+            }
+        }
+        addRow("Numai Text liber este implementat în acest lot; celelalte variante sunt inventariate.",null);
     }
     private void showMainMenu(){
         newPanel();addRow("Ecran complet / Ieșire fullscreen",()->{full=!full;applyFullscreen();closePanel();});
         addRow("Catalog widgeturi",()->{closePanel();edge="left";showCategories();refreshArrows();});
+        addRow("Straturi și grupuri",()->{closePanel();edge="right";showProperties();refreshArrows();});
+        addRow("Culori",null);
+        addRow("Fundaluri",null);
+        addRow("Pagini",()->{closePanel();edge="bottom";showPages();refreshArrows();});
+        addRow("Adaugă pagină",()->{scene.addPage();closePanel();});
+        addRow("Salvare / Reset / Recover",this::showSave);
+        addRow("Export JSON",null);addRow("Import JSON",null);
+        addRow("Previzualizare",()->{scene.togglePreview();closePanel();});
+        addRow("Recuperează tema anterioară",()->confirm("Recuperezi tema anterioară în editor?",()->{scene.recover();closePanel();}));
+        addRow("Deschidere curată",()->confirm("Creezi o temă goală? Tema salvată nu se șterge.",()->{scene.reset();closePanel();}));
         addRow("Ieșire din Edit Theme",this::finish);
+    }
+    private void confirm(String text,Runnable action){
+        new android.app.AlertDialog.Builder(this).setMessage(text).setNegativeButton("Cancel",null).setPositiveButton("OK",(d,w)->action.run()).show();
+    }
+    private void showSave(){
+        if(panel==null){edge="top";}
+        newPanel();addRow("Salvare",()->{notice(scene.save()?"Tema a fost salvată local.":"Salvare nereușită");closePanel();});
+        addRow("Reset",()->confirm("Creezi o temă goală?",()->{scene.reset();closePanel();}));
+        addRow("Recover",()->confirm("Recuperezi tema anterioară?",()->{scene.recover();closePanel();}));
+    }
+    private void showPages(){
+        newPanel();for(int i=0;i<scene.pageCount();i++){final int index=i;addRow(scene.pageName(i),()->{scene.goPage(index);closePanel();});}
+        addRow("Adaugă pagină",()->{scene.addPage();closePanel();});
+        addRow("Șterge pagina",()->confirm("Are you sure you want to remove this screen?",()->{scene.deletePage();closePanel();}));
+        addRow("Mută pagina înainte",()->{scene.movePage(-1);showPages();});
+        addRow("Mută pagina după",()->{scene.movePage(1);showPages();});
+    }
+    private void showProperties(){
+        newPanel();addRow("Container standard",()->{scene.add("container",0);closePanel();});
+        if(scene.hasSelection()){
+            addRow("Text liber",()->{final EditText e=new EditText(this);e.setText(scene.selectedText());new android.app.AlertDialog.Builder(this).setTitle("Text liber").setView(e).setNegativeButton("Cancel",null).setPositiveButton("OK",(d,w)->{scene.editText(e.getText().toString());closePanel();}).show();});
+            addRow("Șterge",()->confirm("Ștergi containerul selectat?",()->{scene.delete();closePanel();}));
+        }
+        addRow("Straturi și grupuri",null);
+        addRow("Proprietăți avansate",null);
     }
 }
