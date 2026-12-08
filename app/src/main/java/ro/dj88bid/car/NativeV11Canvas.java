@@ -401,7 +401,14 @@ public final class NativeV11Canvas extends View {
     public String groupEvent(){return selected==null?"none":activeGroup(selected).optString("event","none");}
     public void setGroupEvent(String event){if(selected==null)return;snapshot();set(activeGroup(selected),"event",event);changed();}
     public JSONObject smart(){return selected==null?null:selected.optJSONObject("smart");}
-    public RectF smartBounds(JSONObject config){if(config==null)return null;for(int n=0;n<boxes().length();n++){JSONObject b=boxes().optJSONObject(n);if(b!=null&&b.optJSONObject("smart")==config&&(preview||config.optBoolean("interactive")))return rect(b);}return null;}
+    public float smartOpacity(JSONObject config){
+        if(config!=null)for(int n=0;n<boxes().length();n++){
+            JSONObject b=boxes().optJSONObject(n);
+            if(b!=null&&b.optJSONObject("smart")==config)return (float)Math.max(0,Math.min(1,b.optDouble("opacity",1)));
+        }
+        return 0f;
+    }
+    public RectF smartBounds(JSONObject config){if(config==null)return null;for(int n=0;n<boxes().length();n++){JSONObject b=boxes().optJSONObject(n);if(b!=null&&b.optJSONObject("smart")==config&&b.optDouble("opacity",1)>0&&(preview||config.optBoolean("interactive")))return rect(b);}return null;}
     public void assignSmart(String kind,String label,String target,boolean existing){
         if(existing&&selected==null)return;
         if(!existing&&boxes().length()>=150)return;
@@ -416,7 +423,7 @@ public final class NativeV11Canvas extends View {
     public void clearApp(){JSONObject l=layer();if(l==null)return;snapshot();set(l,"action","Empty");l.remove("target");l.remove("actionLabel");l.remove("imageKey");l.remove("iconSample");l.remove("designAsset");changed();}
     public void assignAction(String action,String target,String label){if(layer()==null)return;snapshot();set(layer(),"action",action);set(layer(),"target",target);set(layer(),"actionLabel",label);changed();}
     private void runAt(float x,float y){
-        for(int i=boxes().length()-1;i>=0;i--){JSONObject b=boxes().optJSONObject(i);RectF r=rect(b);if(!r.contains(x,y))continue;
+        for(int i=boxes().length()-1;i>=0;i--){JSONObject b=boxes().optJSONObject(i);RectF r=rect(b);if(b.optDouble("opacity",1)<=0||!r.contains(x,y))continue;
             JSONObject smart=b.optJSONObject("smart");if(smart!=null){actions.run(smart);return;}
             JSONArray layers=activeLayers(b);for(int j=layers.length()-1;j>=0;j--){
                 JSONObject l=layers.optJSONObject(j);if(l==null||l.optDouble("opacity",1)<=0||!eventMatches(l.optString("show","none")))continue;
