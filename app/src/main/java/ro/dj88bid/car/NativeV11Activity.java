@@ -57,7 +57,8 @@ public final class NativeV11Activity extends Activity {
         root=new FrameLayout(this);
         root.setBackgroundColor(0xff080e15);
         artwork=new ImageView(this);
-        artwork.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        // HTML V11 official stage uses background-size: 100% 100%.
+        artwork.setScaleType(ImageView.ScaleType.FIT_XY);
         try{
             Bitmap bitmap=textures.asset(this,"facade.webp");
             if(bitmap==null||bitmap.getWidth()!=2048||bitmap.getHeight()!=1152)throw new IOException("Unexpected artwork dimensions");
@@ -120,15 +121,12 @@ public final class NativeV11Activity extends Activity {
     private void layoutControls(){
         int w=root.getWidth(),h=root.getHeight();if(w==0||h==0)return;
         V11AdaptiveLayout.Box b=workspace();place(artwork,b);place(scene,b);
-        String[] names={"Undo","Redo","Salvare","Șterge","Meniu"};float[] x={.720f,.773f,.826f,.883f,.937f};float[] widths={.051f,.051f,.051f,.050f,.047f};
-        boolean compact=b.w<960||(b.w!=1280&&b.w*.047f<dp(32));
-        String[] glyph={"↶","↷","Salvează","Șterge","⋯"};
-        int bar=Math.min(h,dp(48)),barY=h>w&&b.y>=bar?0:b.y;
+        String[] names={"Undo","Redo","Salvare","Șterge","Meniu"};
+        // The approved artwork already contains the buttons. Never draw a replacement full-width bar.
         for(int j=0;j<names.length;j++){
             TextView target=(TextView)controls.get(names[j]);
-            target.setText(compact?glyph[j]:"");target.setBackground(compact?glass(true):null);
-            if(compact){int left=j*w/5,right=(j+1)*w/5;place(target,left,barY,right-left,bar);}
-            else place(target,b.x+Math.round(b.w*x[j]),b.y+Math.round(b.h*.02f),Math.round(b.w*widths[j]),Math.round(b.h*.11f));
+            target.setText("");target.setBackground(null);
+            place(target,V11AdaptiveLayout.toolbarTarget(b,j));
         }
         int size=Math.min(Math.min(w,h),dp(44));
         place(controls.get("left"),b.x,b.y+(b.h-size)/2,size,size);
