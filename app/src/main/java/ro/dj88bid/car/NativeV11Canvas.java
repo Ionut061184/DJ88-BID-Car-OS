@@ -47,7 +47,7 @@ public final class NativeV11Canvas extends View {
             JSONObject page=pages.optJSONObject(i);JSONArray a=page==null?null:page.optJSONArray("boxes");
             if(a==null||a.length()>150)return false;
             for(int k=0;k<a.length();k++){JSONObject b=a.optJSONObject(k);if(b==null)return false;
-                double opacity=b.optDouble("opacity",1);if(!Double.isFinite(opacity)||opacity<0||opacity>1)return false;
+                double boxOpacity=b.optDouble("opacity",1);if(!Double.isFinite(boxOpacity)||boxOpacity<0||boxOpacity>1)return false;
                 for(String f:new String[]{"x","y","w","h"}){double v=b.optDouble(f,Double.NaN);if(Double.isNaN(v)||Double.isInfinite(v)||v<0||v>100)return false;}
                 if(b.optDouble("w")<2||b.optDouble("h")<2||b.optDouble("x")+b.optDouble("w")>100.01||b.optDouble("y")+b.optDouble("h")>100.01)return false;
                 if(b.has("groups")){JSONArray groups=b.optJSONArray("groups");if(groups==null||groups.length()<1||groups.length()>30)return false;
