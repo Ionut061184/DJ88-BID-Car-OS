@@ -430,7 +430,7 @@ public final class NativeV11Activity extends Activity {
         textField("Name",scene.layerString("name",""),v->scene.setLayerString("name",v));
         addRow("Redimensionează conținutul cu un deget",()->{if(!scene.editingContent())scene.toggleContentEditing();closePanel();});
         addRow("Scalare · "+(scene.layerString("resizeMode","stretch").equals("proportional")?"Proporțională":"Independentă X/Y"),()->{scene.setLayerString("resizeMode",scene.layerString("resizeMode","stretch").equals("proportional")?"stretch":"proportional");showLayerProperties();});
-        addRow("Săgețile deplasează conținutul cu 1 pixel. Ține apăsat pentru deplasare continuă. Dimensiunile rămân neschimbate.",null);
+        addRow("Săgețile deplasează conținutul cu 1 pixel. La margine se micșorează automat fără tăiere, iar la revenire își recuperează dimensiunea.",null);
         if(scene.layerKind().equals("text"))textField("Text liber",scene.selectedText(),scene::editText);
         for(String k:new String[]{"x","y","w","h","font","opacity"}){
             String label=k.equals("font")?"Dimensiune text":k.equals("opacity")?"Transparență":k.toUpperCase()+" %";
