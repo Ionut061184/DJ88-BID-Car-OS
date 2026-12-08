@@ -600,6 +600,9 @@ public final class NativeV11Activity extends Activity {
             if(!draft.has("material"))shapePut(draft,"material","glass");
             addRow("Material · "+draft.optString("material"),()->new android.app.AlertDialog.Builder(this).setTitle("Material BID").setItems(namesMaterial,(dlg,n)->{shapePut(draft,"material",idsMaterial[n]);showShapeEditor(create,draft);}).show());
             shapeSlider("Intensitate reflexii (%)",100,draft.optInt("reflection",65),v->{shapePut(draft,"reflection",v);sample.invalidate();});
+            shapeSlider("Rugozitate (%)",100,draft.optInt("roughness",35),v->{shapePut(draft,"roughness",v);sample.invalidate();});
+            shapeSlider("Direcția luminii (°)",360,draft.optInt("lightAngle",135),v->{shapePut(draft,"lightAngle",v);sample.invalidate();});
+            shapeSlider("Relief margine (%)",100,draft.optInt("depth",35),v->{shapePut(draft,"depth",v);sample.invalidate();});
         }
         for(String key:new String[]{"color","color2","stroke"}){
             String label=key.equals("color")?"Culoare fundal":key.equals("color2")?"Culoare gradient":"Culoare contur";

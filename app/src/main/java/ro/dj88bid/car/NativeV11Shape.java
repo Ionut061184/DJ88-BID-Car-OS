@@ -15,7 +15,15 @@ final class NativeV11Shape {
     }
     static void surface(Canvas c,RectF r,JSONObject s,Path path,float density){
         Paint p=new Paint(3);String fill=s.optString("fill","transparent");
-        if(s.optBoolean("shadow",false)){p.setColor(0x55000000);c.save();c.translate(2*density,4*density);c.drawPath(path,p);c.restore();}
+        if(s.optBoolean("shadow",false)){
+            if(fill.equals("material")){
+                double[] dir=V11Lighting.direction(s.optDouble("lightAngle",135));float extent=(float)V11Lighting.bevel(s.optDouble("depth",35)/100,r.width(),r.height());
+                float offset=Math.min(12*density,extent+2*density);
+                c.save();c.translate((float)dir[0]*offset,(float)dir[1]*offset);
+                p.setStyle(Paint.Style.STROKE);for(int k=4;k>=1;k--){p.setStrokeWidth(k*density*1.5f);p.setColor(0x10000000);c.drawPath(path,p);}
+                p.setStyle(Paint.Style.FILL);p.setColor(0x38000000);c.drawPath(path,p);c.restore();
+            }else{p.setColor(0x55000000);c.save();c.translate(2*density,4*density);c.drawPath(path,p);c.restore();}
+        }
         if(fill.equals("material")&&NativeV11Materials.draw(c,r,path,s))return;
         if(fill.equals("solid")||fill.equals("gradient")){
             int first=alpha(color(s.optString("color"),0xff521722),s.optDouble("alpha",100));

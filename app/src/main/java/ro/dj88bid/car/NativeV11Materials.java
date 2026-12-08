@@ -17,12 +17,20 @@ final class NativeV11Materials {
         else colors=new int[]{0xffc7cfd5,0xff626d75,0xff29323a,0xff8e9ba3};
         double f0=material.equals("glass")?0.04:material.equals("titanium")?0.55:0.72;
         float edge=(float)V11RenderPolicy.fresnel(f0,0.20);
+        double rough=V11Lighting.roughness(shape.optDouble("roughness",35)/100);
+        float highlight=(float)V11Lighting.highlightStrength(strength,rough);
+        float band=(float)V11Lighting.highlightWidth(rough);
+        double[] direction=V11Lighting.direction(shape.optDouble("lightAngle",135));
+        float half=(float)(Math.abs(direction[0])*r.width()+Math.abs(direction[1])*r.height())/2;
+        float lx=r.centerX()-(float)direction[0]*half,ly=r.centerY()-(float)direction[1]*half;
+        float rx=r.centerX()+(float)direction[0]*half,ry=r.centerY()+(float)direction[1]*half;
+        float bevel=(float)V11Lighting.bevel(shape.optDouble("depth",35)/100,r.width(),r.height());
         c.save();c.clipPath(path);
-        p.setShader(new LinearGradient(r.left,r.top,r.right,r.bottom,colors,new float[]{0,.25f,.72f,1},Shader.TileMode.CLAMP));p.setAlpha(opacity);c.drawRect(r,p);
-        p.setShader(new LinearGradient(r.left,r.top,r.left+r.width()*.18f,r.bottom,new int[]{0x90ffffff,0x16ffffff,0x00ffffff,0x00ffffff,0x38ffffff},new float[]{0,.12f,.29f,.80f,1},Shader.TileMode.CLAMP));p.setAlpha(Math.round(opacity*strength));c.drawRect(r,p);
-        p.setShader(new RadialGradient(r.left+r.width()*.28f,r.top+r.height()*.10f,Math.max(1,Math.max(r.width(),r.height())*.75f),new int[]{0x55d3eaff,0x00d3eaff},null,Shader.TileMode.CLAMP));p.setAlpha(Math.round(opacity*strength));c.drawRect(r,p);
-        p.setShader(new LinearGradient(r.left,r.top,r.left,r.bottom,new int[]{0xffd9e8ef,0xff586673,0xff14191f,0xff82939e},new float[]{0,.15f,.60f,1},Shader.TileMode.CLAMP));
-        p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(Math.max(1f,Math.min(r.width(),r.height())*.022f));p.setAlpha(Math.round(opacity*strength*edge));c.drawPath(path,p);
+        p.setShader(new LinearGradient(lx,ly,rx,ry,colors,new float[]{0,.25f,.72f,1},Shader.TileMode.CLAMP));p.setAlpha(opacity);c.drawRect(r,p);
+        p.setShader(new LinearGradient(lx,ly,rx,ry,new int[]{0x90ffffff,0x25ffffff,0x00ffffff,0x00ffffff},new float[]{0,band*.5f,band,1},Shader.TileMode.CLAMP));p.setAlpha(Math.round(opacity*highlight));c.drawRect(r,p);
+        p.setShader(new RadialGradient(r.centerX()-(float)direction[0]*r.width()*.3f,r.centerY()-(float)direction[1]*r.height()*.3f,Math.max(1,Math.max(r.width(),r.height())*(.35f+band)),new int[]{0x55d3eaff,0x00d3eaff},null,Shader.TileMode.CLAMP));p.setAlpha(Math.round(opacity*strength));c.drawRect(r,p);
+        p.setShader(new LinearGradient(lx,ly,rx,ry,new int[]{0xffd9e8ef,0xff586673,0xff14191f,0xff82939e},new float[]{0,.15f,.60f,1},Shader.TileMode.CLAMP));
+        p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(Math.max(1f,bevel*2));p.setAlpha(Math.round(opacity*strength*edge));if(bevel>0)c.drawPath(path,p);
         c.restore();return true;
     }
     private NativeV11Materials(){}
