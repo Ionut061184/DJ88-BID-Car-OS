@@ -50,7 +50,7 @@ final class NativeV11Instruments {
  private final Paint p=new Paint(3);
  private final NativeV11TextureCache cache;
  NativeV11Instruments(Context c,NativeV11TextureCache cache){ctx=c;this.cache=cache;originals=read("original-assets.json");media=new V11AndroidMedia(c);system=new V11AndroidSystem(c);sys=new V11SystemSnapshot(null,null,-1,-1,-1,-1,-1);index=read("instrument-index.json");layouts=read("instrument-layouts.json");gauges=read("instrument-gauge.json");}
- private static final Set<String> SUPPORTED=new HashSet<>(Arrays.asList("d_analog_clock","d_clock","d_data","s_analog_speed","s_speed","speedometer","speed_fon","n_altitude","n_compass","n_navigation","n_address","n_sputnik","n_inclinometr","w_weather","sys_weather",
+ private static final Set<String> SUPPORTED=new HashSet<>(Arrays.asList("d_analog_clock","d_clock","d_data","s_analog_speed","s_speed","speedometer","speed_fon","n_altitude","n_compass","n_navigation","n_address","n_sputnik","n_inclinometr","o_app","o_app_icon","settings","o_menu","o_mic","o_movement","w_weather","sys_weather",
  "p_prew","p_play","p_next","p_album","p_album_tv","p_song_tv","p_progress","p_time_start_tv","p_vol_min","p_vol_max","p_player",
  "s_diagram","c_0_60_time","c_0_100_time","c_0_150_time","c_1_4_time","c_average_speed","c_odometr","c_speed_max","c_time_all","c_time_stop","c_time_work","a_bluetooth","a_wi_fi","a_battery","a_light"));
  static boolean supports(String k){return SUPPORTED.contains(k);}
@@ -68,7 +68,7 @@ final class NativeV11Instruments {
  boolean songChanged(){return playback.available&&android.os.SystemClock.elapsedRealtime()<songEventUntil;}
  void resetTrip(){trip.reset();speedSamples.reset();}
  boolean command(String id,double fraction){boolean ok=id.equals("p_vol_min")||id.equals("p_vol_max")?media.volume(id):media.command(id,fraction);poll();return ok;}
- static boolean clickable(String id){return Arrays.asList("n_navigation","p_prew","p_play","p_next","p_progress","p_vol_min","p_vol_max","p_player","a_bluetooth","a_wi_fi","a_light").contains(id);}
+ static boolean clickable(String id){return Arrays.asList("n_navigation","settings","o_menu","o_mic","p_prew","p_play","p_next","p_progress","p_vol_min","p_vol_max","p_player","a_bluetooth","a_wi_fi","a_light").contains(id);}
 
  void setFix(Location l){fix=l;if(l==null){trip.invalidateFix();speedSamples.invalidate();}else{long stamp=l.getElapsedRealtimeNanos()/1000000L;trip.accept(stamp,l.getSpeed());speedSamples.accept(stamp,l.getSpeed());}if(l==null||l.getSpeed()>.3f)stableSince=-1;else if(stableSince<0)stableSince=android.os.SystemClock.elapsedRealtime();}
  private boolean freshFix(){if(fix==null)return false;long age=android.os.SystemClock.elapsedRealtimeNanos()-fix.getElapsedRealtimeNanos();return age>=0&&age<=4000000000L;}
@@ -90,6 +90,15 @@ final class NativeV11Instruments {
  }
  private String ref(String id,int theme,int v,String tag){JSONObject layout=layouts.optJSONObject(theme+":"+id+":"+v);JSONArray a=layout==null?null:layout.optJSONArray("images");if(a!=null)for(int i=0;i<a.length();i++){JSONObject x=a.optJSONObject(i);if(x!=null&&tag.equals(x.optString("tag"))){String n=x.optString("name");return n.equals("theme2sek_x")?"analog_clock_sec1":n;}}return "";}
  private void image(Canvas c,RectF r,String key,float angle){Bitmap b=bitmap(key);if(b==null)return;float scale=Math.min(r.width()/b.getWidth(),r.height()/b.getHeight());float w=b.getWidth()*scale,h=b.getHeight()*scale;RectF dst=new RectF(r.centerX()-w/2,r.centerY()-h/2,r.centerX()+w/2,r.centerY()+h/2);c.save();c.rotate(angle,r.centerX(),r.centerY());p.setColor(Color.WHITE);p.setAlpha(255);c.drawBitmap(b,null,dst,p);c.restore();}
+ private final android.util.LruCache<String,android.graphics.drawable.Drawable> appIcons=new android.util.LruCache<>(32);
+ void drawApp(Canvas c,RectF r,String target,String label,boolean iconOnly,int color){
+  android.graphics.drawable.Drawable icon=appIcons.get(target);
+  if(icon==null&&!target.isEmpty())try{android.content.ComponentName name=android.content.ComponentName.unflattenFromString(target);if(name!=null){icon=ctx.getPackageManager().getActivityIcon(name);appIcons.put(target,icon);}}catch(Exception ignored){}
+  if(icon==null){text(c,r,target.isEmpty()?"Alege aplicația":"Aplicație indisponibilă",color,.34f);return;}
+  float size=Math.min(r.width(),r.height()*(iconOnly?.9f:.68f));float cy=iconOnly?r.centerY():r.top+r.height()*.35f;
+  icon.setBounds(Math.round(r.centerX()-size/2),Math.round(cy-size/2),Math.round(r.centerX()+size/2),Math.round(cy+size/2));icon.draw(c);
+  if(!iconOnly)text(c,new RectF(r.left,r.top+r.height()*.7f,r.right,r.bottom),label.isEmpty()?"Aplicație":label,color,.65f);
+ }
  private void text(Canvas c,RectF r,String t,int color,float size){p.setColor(color);p.setStyle(Paint.Style.FILL);p.setTypeface(Typeface.DEFAULT);p.setTextAlign(Paint.Align.CENTER);p.setTextSize(Math.max(8,r.height()*size));while(p.measureText(t)>r.width()*.96f&&p.getTextSize()>8)p.setTextSize(p.getTextSize()-1);c.drawText(t,r.centerX(),r.centerY()-(p.ascent()+p.descent())/2,p);}
  void draw(Canvas c,RectF r,String id,int theme,int v,int color){
  if(fix!=null&&!freshFix())setFix(null);
@@ -151,6 +160,9 @@ final class NativeV11Instruments {
  case "speedometer":if(!Float.isNaN(kmh)){int best=0;float err=Float.MAX_VALUE;Iterator<String> it=index.keys();while(it.hasNext()){String k=it.next();if(!k.startsWith("frames/"))continue;try{int n=Integer.parseInt(k.substring(7));if(Math.abs(n-kmh)<err){err=Math.abs(n-kmh);best=n;}}catch(Exception ignored){}}image(c,r,"frames/"+best,0);}break;
  case "speed_fon":image(c,r,"icons/speed_fon",0);break;
  case "s_speed":text(c,r,Float.isNaN(kmh)?"—":Integer.toString(Math.round(kmh)),color,.58f);break;
+ case "o_app":case "o_app_icon":text(c,r,"Alege aplicația",color,.36f);break;
+ case "settings":case "o_menu":case "o_mic":if(hasSourceArtwork(id,theme,v))drawSourcePreview(c,r,id,theme,v);else text(c,r,id.equals("settings")?"Setări":id.equals("o_menu")?"Aplicații":"Voce",color,.4f);break;
+ case "o_movement":text(c,r,moving()?"Deplasare":stationary()?"Staționare":"GPS —",color,.4f);break;
  case "n_navigation":if(hasSourceArtwork(id,theme,v))drawSourcePreview(c,r,id,theme,v);else text(c,r,"Navigație",color,.42f);break;
  case "n_sputnik":text(c,r,satellites>=0&&android.os.SystemClock.elapsedRealtime()-satelliteAt<=5000?usedSatellites+" / "+satellites+" GNSS":"GNSS —",color,.37f);break;
  case "n_address":text(c,r,weatherFresh()&&!weatherText("address").isEmpty()?weatherText("address"):weatherFresh()&&!weatherText("city").isEmpty()?weatherText("city"):"Adresă —",color,.34f);break;

@@ -198,7 +198,7 @@ public final class NativeV11Activity extends Activity {
             int count=Math.max(1,counts==null?1:counts.optInt(scene.theme()-1,1));
             for(int j=0;j<count;j++){
                 final int variant=j;
-                boolean supported=id.equals("text")||NativeV11Canvas.decorative(id)||NativeV11Instruments.supports(id);
+                boolean supported=id.equals("system")||id.equals("text")||NativeV11Canvas.decorative(id)||NativeV11Instruments.supports(id);
                 final int theme=scene.theme();
                 View image=new View(this){
                     private final Paint previewPaint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
@@ -220,7 +220,7 @@ public final class NativeV11Activity extends Activity {
                         canvas.drawText(id.equals("text")?"DJ88 BID":"—",r.centerX(),r.centerY(),previewPaint);
                     }
                 };
-                addVariantCard(cards,label+(count>1?" "+variant:""),image,supported?()->{scene.add(id,variant);closePanel();}:null);
+                addVariantCard(cards,label+(count>1?" "+variant:""),image,supported?()->addCatalogWidget(id,variant):null);
             }
         }
         if(key.toLowerCase(java.util.Locale.ROOT).contains("design")){
@@ -381,7 +381,7 @@ public final class NativeV11Activity extends Activity {
         addRow("Text liber",()->{if(replace)scene.replaceLayer("text");else scene.addLayer("text");showLayers();});
         addRow("Container standard",()->{if(replace)scene.replaceLayer("container");else scene.addLayer("container");showLayers();});
         addRow("Diamond",()->{diamondIntent=replace?2:1;diamondGroup="Toate";edge="left";showDiamond();});
-        addRow("Alte tipuri — încă neportate ca straturi",null);
+        for(java.util.Iterator<String> categories=catalog.keys();categories.hasNext();){JSONArray items=catalog.optJSONArray(categories.next());if(items==null)continue;for(int n=0;n<items.length();n++){JSONObject item=items.optJSONObject(n);if(item==null)continue;String id=item.optString("id");if(id.equals("text")||!(NativeV11Canvas.decorative(id)||NativeV11Instruments.supports(id)))continue;addRow(item.optString("name",id),()->{if(replace)scene.replaceLayer(id);else scene.addLayer(id);showLayers();});}}
     }
     private void showGroupStrip(){
         closeDiamondTray();diamondTray=new FrameLayout(this);diamondTray.setBackground(glass(false));diamondTray.setClickable(true);
@@ -409,7 +409,9 @@ public final class NativeV11Activity extends Activity {
         }
         addRow("Font",()->new android.app.AlertDialog.Builder(this).setTitle("Font").setItems(new String[]{"system-ui","serif","monospace","sans-serif"},(d,i)->{scene.setLayerString("fontFamily",new String[]{"sans-serif","serif","monospace","sans-serif"}[i]);showLayerProperties();}).show());
         if(scene.isDiamond())addRow("Diamond · Proprietăți",this::showDiamondProperties);
+        if(scene.layerKind().equals("o_app")||scene.layerKind().equals("o_app_icon"))addRow("Alege aplicația",()->showInstalled(false,true));
         addRow("Imagine originală / iconiță",()->pickImage(PICK_LAYER));
+        addRow("Încadrare imagine · "+scene.layerString("imageFit","contain"),()->new android.app.AlertDialog.Builder(this).setTitle("Imagine").setItems(new String[]{"Păstrează integral","Umple containerul"},(dlg,n)->{scene.setLayerString("imageFit",n==0?"contain":"cover");showLayerProperties();}).show());
         addRow("Elimină imaginea stratului",()->{scene.clearLayerImage();showLayerProperties();});
         addRow("Activare grup la eveniment · "+scene.groupEvent(),()->showEvents(true));
         addRow("Show the widget when · "+scene.layerString("show","none"),()->showEvents(false));
@@ -551,6 +553,12 @@ public final class NativeV11Activity extends Activity {
         }
         if(type.equals("V11Widget")){
             if(kind.equals("n_navigation")){openNavigation();return;}
+            if(kind.equals("settings")||kind.equals("o_menu")||kind.equals("o_mic")){
+                if(!instruments.stationary()){notice("Disponibil numai în staționare GPS confirmată.");return;}
+                if(kind.equals("settings")){openSettings(android.provider.Settings.ACTION_SETTINGS);return;}
+                if(kind.equals("o_menu")){showLaunchableApps();return;}
+                try{startActivity(new android.content.Intent(android.speech.RecognizerIntent.ACTION_WEB_SEARCH));}catch(RuntimeException ex){notice("Căutare vocală indisponibilă.");}return;
+            }
             if(kind.equals("a_wi_fi")){openSettings(android.provider.Settings.ACTION_WIFI_SETTINGS);return;}
             if(kind.equals("a_bluetooth")){openSettings(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS);return;}
             if(kind.equals("a_light")){openSettings(android.provider.Settings.ACTION_DISPLAY_SETTINGS);return;}
@@ -836,4 +844,20 @@ public final class NativeV11Activity extends Activity {
         if(lp.leftMargin!=x||lp.topMargin!=y||lp.width!=w||lp.height!=h){place(widgetOverlay,x,y,w,h);widgetHost.size(activeWidgetId,w,h);}
     }
     private void stopWidget(){if(widgetOverlay!=null){root.removeView(widgetOverlay);widgetOverlay=null;}widgetConfig=null;activeWidgetId=-1;}
+
+    private void addCatalogWidget(String id,int variant){
+        if(id.equals("system")){chooseAndroidWidget(false);return;}
+        scene.add(id,variant);closePanel();
+        if(id.equals("image"))pickImage(PICK_LAYER);
+        else if(id.equals("o_app")||id.equals("o_app_icon"))showInstalled(false,true);
+    }
+    private void showLaunchableApps(){
+        edge="right";newPanel();addRow("Aplicații instalate · lansare",null);
+        for(android.content.pm.ResolveInfo info:installedApps()){
+            String label=info.loadLabel(getPackageManager()).toString();
+            addRow(label,()->{if(!instruments.stationary()){notice("Staționare neconfirmată.");return;}
+                try{startActivity(new android.content.Intent(android.content.Intent.ACTION_MAIN).addCategory(android.content.Intent.CATEGORY_LAUNCHER).setClassName(info.activityInfo.packageName,info.activityInfo.name));}
+                catch(RuntimeException e){notice("Aplicația nu poate fi deschisă.");}});
+        }
+    }
 }

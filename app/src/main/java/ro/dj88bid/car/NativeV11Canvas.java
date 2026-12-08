@@ -131,7 +131,8 @@ public final class NativeV11Canvas extends View {
             JSONArray layers=activeLayers(b);
             for(int li=0;li<layers.length();li++){JSONObject l=layers.optJSONObject(li);if(l==null)continue;String show=l.optString("show","none");if(preview&&!eventMatches(show))continue;RectF lr=layerRect(r,l);if(lr.isEmpty()||lr.right<0||lr.bottom<0||lr.left>getWidth()||lr.top>getHeight())continue;int alpha=Math.max(0,Math.min(255,Math.round((float)l.optDouble("opacity",1)*255)));if(alpha==0)continue;if(alpha==255){c.save();c.clipRect(lr);}else c.saveLayerAlpha(lr,alpha);
             if(!images.draw(c,lr,l.optString("imageKey"),l.optString("imageFit","contain"),255)&&!drawOriginalDesign(c,lr,l.optString("designAsset"))){
-            if(NativeV11Instruments.supports(l.optString("kind")))instruments.draw(c,lr,l.optString("kind"),theme(),l.optInt("variant"),l.optInt("color",resolvedColor("text")));
+            if(l.optString("kind").equals("o_app")||l.optString("kind").equals("o_app_icon"))instruments.drawApp(c,lr,l.optString("target"),l.optString("actionLabel"),l.optString("kind").equals("o_app_icon"),l.optInt("color",resolvedColor("text")));
+            else if(NativeV11Instruments.supports(l.optString("kind")))instruments.draw(c,lr,l.optString("kind"),theme(),l.optInt("variant"),l.optInt("color",resolvedColor("text")));
             drawDecoration(c,lr,l);
             if(l.optString("kind").equals("diamond"))art.draw(c,lr,l.optString("preset"),l.optInt("glass",72),l.optInt("rim",100),false);
             if(l.optString("kind").equals("text")){
@@ -301,10 +302,12 @@ public final class NativeV11Canvas extends View {
         }
     }
 
-    public static boolean decorative(String kind){return java.util.Arrays.asList("shape","hline","vline","animation","o_animation").contains(kind);}
+    public static boolean decorative(String kind){return java.util.Arrays.asList("shape","hline","vline","animation","o_animation","decor","image").contains(kind);}
     private void drawDecoration(Canvas canvas,RectF r,JSONObject l){
         String kind=l.optString("kind");if(!decorative(kind))return;
         Paint paint=decorationPaint;paint.setColor(l.optInt("color",resolvedColor("accent")));
+        if(kind.equals("image"))return;
+        if(kind.equals("decor")){float radius=Math.min(r.width(),r.height())*.42f;paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(Math.max(1,radius*.035f));canvas.drawCircle(r.centerX(),r.centerY(),radius,paint);canvas.drawCircle(r.centerX(),r.centerY(),radius*.78f,paint);paint.setStyle(Paint.Style.FILL);return;}
         if(kind.equals("shape")){RectF inner=new RectF(r);inner.inset(r.width()*.05f,r.height()*.05f);canvas.drawRoundRect(inner,inner.width()*.09f,inner.height()*.09f,paint);}
         else if(kind.equals("hline")||kind.equals("vline")){paint.setColor(l.optInt("color",resolvedColor("text")));float thick=dp(2)/2;if(kind.equals("hline"))canvas.drawRect(r.left+r.width()*.025f,r.centerY()-thick,r.right-r.width()*.025f,r.centerY()+thick,paint);else canvas.drawRect(r.centerX()-thick,r.top+r.height()*.025f,r.centerX()+thick,r.bottom-r.height()*.025f,paint);}
         else { // V11's original decorative bars, not an audio signal.
