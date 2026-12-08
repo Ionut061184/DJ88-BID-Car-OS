@@ -81,7 +81,20 @@ public class NativeV11SmokeTest {
                         assertEquals(bw0,box(s).getDouble("w"),.001);assertEquals(bh0,box(s).getDouble("h"),.001);
                     }
                     RectF arrow=arrows[4];for(int n=0;n<20;n++)touch(s,arrow.centerX(),arrow.centerY(),arrow.centerX(),arrow.centerY());
+                    JSONObject layer=box(s).getJSONArray("groups").getJSONObject(0).getJSONArray("layers").getJSONObject(0);
+                    RectF outer=new RectF(0,0,(float)(bw0*s.getWidth()/100),(float)(bh0*s.getHeight()/100));
+                    RectF fitted=s.layerRect(outer,layer);
+                    assertEquals(outer.width()-20,fitted.width(),.05);
+                    assertEquals(outer.right,fitted.right,.05);
+                    assertEquals(outer.height(),fitted.height(),.05);
                     capture(activity,"v11-play-after.png");
+                    s.setLayerNumber("x",0);s.setLayerNumber("y",0);
+                    layer=box(s).getJSONArray("groups").getJSONObject(0).getJSONArray("layers").getJSONObject(0);
+                    assertEquals(outer.width(),s.layerRect(outer,layer).width(),.05);
+                    s.setLayerNumber("y",-10);
+                    layer=box(s).getJSONArray("groups").getJSONObject(0).getJSONArray("layers").getJSONObject(0);
+                    assertEquals(outer.height()*.9,s.layerRect(outer,layer).height(),.05);
+                    assertEquals(0,s.layerRect(outer,layer).top,.05);
                     s.reset();
                     s.add("o_favorite",0);assertTrue(s.hasSelection());assertEquals(1,boxes(s).length());
                     assertTrue(s.addFavorite("com.android.settings/com.android.settings.Settings","Settings"));
