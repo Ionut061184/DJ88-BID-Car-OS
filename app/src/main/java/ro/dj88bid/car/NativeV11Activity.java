@@ -332,6 +332,18 @@ public final class NativeV11Activity extends Activity {
         diamondTray.addView(scroll,new FrameLayout.LayoutParams(-1,-1));root.addView(diamondTray);positionDiamondTray();
         return cards;
     }
+    private void attachSmartOverlay(View child){FrameLayout clip=new FrameLayout(this);clip.setClipChildren(true);clip.setClipToPadding(true);clip.addView(child,new FrameLayout.LayoutParams(1,1));root.addView(clip,new FrameLayout.LayoutParams(1,1));}
+    private void detachSmartOverlay(View child){if(child.getParent() instanceof FrameLayout){FrameLayout clip=(FrameLayout)child.getParent();clip.removeView(child);root.removeView(clip);}}
+    private boolean layoutSmartOverlay(View child,JSONObject config,RectF r){
+        RectF outer=scene.smartContainerBounds(config);if(outer==null||!(child.getParent() instanceof FrameLayout))return false;
+        FrameLayout clip=(FrameLayout)child.getParent();V11AdaptiveLayout.Box b=workspace();
+        int left=Math.round(outer.left),top=Math.round(outer.top),w=Math.round(outer.width()),h=Math.round(outer.height());
+        FrameLayout.LayoutParams p=(FrameLayout.LayoutParams)clip.getLayoutParams();if(p.leftMargin!=b.x+left||p.topMargin!=b.y+top||p.width!=w||p.height!=h)place(clip,b.x+left,b.y+top,w,h);
+        int x=Math.round(r.left)-left,y=Math.round(r.top)-top,cw=Math.round(r.width()),ch=Math.round(r.height());
+        FrameLayout.LayoutParams cp=(FrameLayout.LayoutParams)child.getLayoutParams();boolean resized=cp.width!=cw||cp.height!=ch;
+        if(cp.leftMargin!=x||cp.topMargin!=y||resized)place(child,x,y,cw,ch);
+        return resized;
+    }
     private void bringEditorControlsForward(){for(View v:controls.values())v.bringToFront();}
     private void addVariantCard(LinearLayout cards,String name,View image,Runnable action){
         LinearLayout card=new LinearLayout(this);card.setOrientation(LinearLayout.VERTICAL);card.setGravity(Gravity.CENTER);card.setBackground(glass(true));card.setPadding(dp(5),dp(3),dp(5),dp(3));
@@ -418,7 +430,7 @@ public final class NativeV11Activity extends Activity {
         textField("Name",scene.layerString("name",""),v->scene.setLayerString("name",v));
         addRow("Redimensionează conținutul cu un deget",()->{if(!scene.editingContent())scene.toggleContentEditing();closePanel();});
         addRow("Scalare · "+(scene.layerString("resizeMode","stretch").equals("proportional")?"Proporțională":"Independentă X/Y"),()->{scene.setLayerString("resizeMode",scene.layerString("resizeMode","stretch").equals("proportional")?"stretch":"proportional");showLayerProperties();});
-        addRow("Săgețile deplasează stratul selectat cu 1 pixel. Redu W/H pentru a avea spațiu de deplasare.",null);
+        addRow("Săgețile deplasează conținutul cu 1 pixel. Ține apăsat pentru deplasare continuă. Dimensiunile rămân neschimbate.",null);
         if(scene.layerKind().equals("text"))textField("Text liber",scene.selectedText(),scene::editText);
         for(String k:new String[]{"x","y","w","h","font","opacity"}){
             String label=k.equals("font")?"Dimensiune text":k.equals("opacity")?"Transparență":k.toUpperCase()+" %";
@@ -850,7 +862,7 @@ public final class NativeV11Activity extends Activity {
         RectF r=scene.smartBounds(action);if(r==null||r.width()<dp(100)||r.height()<dp(80)){notice("Container prea mic sau inactiv.");return;}
         android.net.Uri uri=android.net.Uri.parse(action.optString("target"));if(!"content".equals(uri.getScheme()))return;
         closePanel();
-        try{videoConfig=action;videoOverlay=new NativeV11LocalVideo(this,uri,this::stopVideo);root.addView(videoOverlay,new FrameLayout.LayoutParams(1,1));checkVideo();bringEditorControlsForward();}
+        try{videoConfig=action;videoOverlay=new NativeV11LocalVideo(this,uri,this::stopVideo);attachSmartOverlay(videoOverlay);checkVideo();bringEditorControlsForward();}
         catch(RuntimeException ex){stopVideo();notice("Video indisponibil.");}
     }
     private void checkVideo(){
@@ -861,11 +873,10 @@ public final class NativeV11Activity extends Activity {
         V11AdaptiveLayout.Box b=workspace();
         int x=b.x+Math.round(r.left),y=b.y+Math.round(r.top),w=Math.round(r.width()),h=Math.round(r.height());
         if(w<dp(100)||h<dp(80)){stopVideo();return;}
-        FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)videoOverlay.getLayoutParams();
-        if(lp.leftMargin!=x||lp.topMargin!=y||lp.width!=w||lp.height!=h)place(videoOverlay,x,y,w,h);
+        layoutSmartOverlay(videoOverlay,videoConfig,r);
     }
     private void stopVideo(){
-        if(videoOverlay!=null){videoOverlay.release();root.removeView(videoOverlay);videoOverlay=null;}
+        if(videoOverlay!=null){videoOverlay.release();detachSmartOverlay(videoOverlay);videoOverlay=null;}
         videoConfig=null;
     }
 
@@ -889,7 +900,7 @@ public final class NativeV11Activity extends Activity {
         String reason=NativeV11Map.unavailable(this);
         if(!reason.isEmpty()){new android.app.AlertDialog.Builder(this).setTitle("Hartă în container").setMessage(reason+" Poți utiliza aplicația de navigație externă.").setPositiveButton("Navigație externă",(dlg,n)->openNavigation()).setNegativeButton("Cancel",null).show();return;}
         closePanel();
-        try{mapConfig=action;mapOverlay=new NativeV11Map(this,action.optString("target","normal"),this::stopMap);root.addView(mapOverlay,new FrameLayout.LayoutParams(1,1));checkMap();bringEditorControlsForward();}
+        try{mapConfig=action;mapOverlay=new NativeV11Map(this,action.optString("target","normal"),this::stopMap);attachSmartOverlay(mapOverlay);checkMap();bringEditorControlsForward();}
         catch(RuntimeException ex){stopMap();notice("Inițializarea hărții a eșuat.");}
     }
     private void checkMap(){
@@ -898,11 +909,10 @@ public final class NativeV11Activity extends Activity {
         mapOverlay.setAlpha(scene.smartOpacity(mapConfig));if(r==null){stopMap();return;}
         V11AdaptiveLayout.Box b=workspace();int x=b.x+Math.round(r.left),y=b.y+Math.round(r.top),w=Math.round(r.width()),h=Math.round(r.height());
         if(w<dp(160)||h<dp(120)){stopMap();return;}
-        FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)mapOverlay.getLayoutParams();
-        if(lp.leftMargin!=x||lp.topMargin!=y||lp.width!=w||lp.height!=h)place(mapOverlay,x,y,w,h);
+        layoutSmartOverlay(mapOverlay,mapConfig,r);
         mapOverlay.sync(instruments.position(),instruments.stationary());
     }
-    private void stopMap(){if(mapOverlay!=null){mapOverlay.release();root.removeView(mapOverlay);mapOverlay=null;}mapConfig=null;}
+    private void stopMap(){if(mapOverlay!=null){mapOverlay.release();detachSmartOverlay(mapOverlay);mapOverlay=null;}mapConfig=null;}
 
     private void chooseAndroidWidget(boolean existing){chooseAndroidWidget(existing,null);}
     private void chooseAndroidWidget(boolean existing,String[] packages){
@@ -932,7 +942,7 @@ public final class NativeV11Activity extends Activity {
         widgetOverlay.addView(child,new FrameLayout.LayoutParams(-1,-1));
         Button exit=new Button(this);exit.setText("✕");exit.setContentDescription("Închide widgetul");exit.setOnClickListener(v->stopWidget());
         widgetOverlay.addView(exit,new FrameLayout.LayoutParams(dp(42),dp(40),Gravity.TOP|Gravity.RIGHT));
-        root.addView(widgetOverlay,new FrameLayout.LayoutParams(1,1));checkWidget();bringEditorControlsForward();
+        attachSmartOverlay(widgetOverlay);checkWidget();bringEditorControlsForward();
     }
     private void checkWidget(){
         if(widgetOverlay==null)return;
@@ -941,10 +951,9 @@ public final class NativeV11Activity extends Activity {
         if(r==null||!instruments.stationary()){stopWidget();return;}
         V11AdaptiveLayout.Box b=workspace();int x=b.x+Math.round(r.left),y=b.y+Math.round(r.top),w=Math.round(r.width()),h=Math.round(r.height());
         if(w<dp(100)||h<dp(80)){stopWidget();return;}
-        FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)widgetOverlay.getLayoutParams();
-        if(lp.leftMargin!=x||lp.topMargin!=y||lp.width!=w||lp.height!=h){place(widgetOverlay,x,y,w,h);widgetHost.size(activeWidgetId,w,h);}
+        if(layoutSmartOverlay(widgetOverlay,widgetConfig,r))widgetHost.size(activeWidgetId,w,h);
     }
-    private void stopWidget(){if(widgetOverlay!=null){root.removeView(widgetOverlay);widgetOverlay=null;}widgetConfig=null;activeWidgetId=-1;}
+    private void stopWidget(){if(widgetOverlay!=null){detachSmartOverlay(widgetOverlay);widgetOverlay=null;}widgetConfig=null;activeWidgetId=-1;}
 
     private void addCatalogWidget(String id,int variant){
         if(id.equals("system")){chooseAndroidWidget(false);return;}
