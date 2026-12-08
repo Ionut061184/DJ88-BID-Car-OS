@@ -906,6 +906,19 @@ public final class NativeV11Activity extends Activity {
         }
     }
 
+    private void showFavoriteLayout(){
+        newPanel();addRow("‹ Înapoi",this::showFavorites);
+        for(String k:new String[]{"cols","rows","appCount"}){
+            String label=k.equals("cols")?"Mesh X":k.equals("rows")?"Mesh Y":"Number of apps in the widget";
+            int def=k.equals("cols")?3:k.equals("rows")?2:5,max=k.equals("appCount")?30:8;
+            boxField(label,Integer.toString(scene.favoriteSetting(k,def,max)),v->{try{scene.setFavoriteSetting(k,Integer.parseInt(v.trim()));}catch(NumberFormatException e){notice("Număr invalid");}},this::showFavoriteLayout);
+        }
+        addRow("Screen Orientation · "+scene.layerString("orientation",scene.layerKind().equals("o_favorite_h")?"horizontal":"vertical"),()->new android.app.AlertDialog.Builder(this).setTitle("Screen Orientation").setItems(new String[]{"Horizontally","Vertical"},(d,i)->{scene.setLayerString("orientation",i==0?"horizontal":"vertical");showFavoriteLayout();}).show());
+        addRow("Infinite scrolling · "+(scene.favoriteInfinite()?"Da":"Nu"),()->{scene.toggleFavoriteInfinite();showFavoriteLayout();});
+        addRow("Show name · "+(scene.appShowName()?"Da":"Nu"),()->{scene.toggleAppName();showFavoriteLayout();});
+        addRow("Derulare: glisează în container în modul previzualizare.",null);
+        addRow("OK",this::closePanel);
+    }
     private void showFavoriteOptions(int index){
         JSONObject item=scene.favoriteApps().optJSONObject(index);if(item==null){showFavorites();return;}
         newPanel();addRow("‹ Înapoi",this::showFavorites);
@@ -915,7 +928,8 @@ public final class NativeV11Activity extends Activity {
         addRow("Delete · elimină din favorite",()->confirm("Elimini aplicația din favorite, fără dezinstalare?",()->{scene.removeFavorite(index);showFavorites();}));
     }
     private void showFavorites(){
-        edge="right";newPanel();addRow("‹ Înapoi",this::showLayerProperties);addRow("Favorite · maximum 12 aplicații",null);
+        edge="right";newPanel();addRow("‹ Înapoi",this::showLayerProperties);addRow("Favorite · maximum 30 aplicații",null);
+        addRow("Configurare grilă / derulare",this::showFavoriteLayout);
         JSONArray list=scene.favoriteApps();
         for(int n=0;n<list.length();n++){final int index=n;JSONObject item=list.optJSONObject(n);if(item!=null)addRow(item.optString("actionLabel"),()->showFavoriteOptions(index));}
         addRow("＋ Adaugă aplicație",()->{newPanel();addRow("‹ Înapoi",this::showFavorites);for(android.content.pm.ResolveInfo info:installedApps()){
