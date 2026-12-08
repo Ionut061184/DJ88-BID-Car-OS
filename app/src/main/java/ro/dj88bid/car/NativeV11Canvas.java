@@ -66,7 +66,7 @@ public final class NativeV11Canvas extends View {
     private void remember(String prior){if(prior==null||prior.equals(undo.peek()))return;undo.push(prior);limitHistory(undo);redo.clear();}
     private void snapshot(){remember(state.toString());}
     private void changed(){invalidate();}
-    private void deselect(){selected=null;layerIndex=0;changed();}
+    private void deselect(){selected=null;layerIndex=0;editContent=false;changed();}
     public int theme(){return Math.max(1,Math.min(3,state.optInt("theme",2)));}
     public void setTheme(int theme){if(theme<1||theme>3||theme==theme())return;snapshot();set(state,"theme",theme);changed();}
     String exportTheme(){if(!valid(state))throw new IllegalStateException("Temă invalidă");return state.toString();}
@@ -138,6 +138,12 @@ public final class NativeV11Canvas extends View {
             }
             JSONArray layers=activeLayers(b);
             for(int li=0;li<layers.length();li++){JSONObject l=layers.optJSONObject(li);if(l==null)continue;String show=l.optString("show","none");if(preview&&!eventMatches(show))continue;RectF lr=layerRect(r,l);if(lr.isEmpty()||lr.right<0||lr.bottom<0||lr.left>getWidth()||lr.top>getHeight())continue;int alpha=Math.max(0,Math.min(255,Math.round((float)l.optDouble("opacity",1)*255)));if(alpha==0)continue;if(alpha==255){c.save();c.clipRect(lr);}else c.saveLayerAlpha(lr,alpha);
+            // Draw the same source artwork in its original layout coordinate system, then independently scale X and Y.
+            double reference=l.optDouble("renderRatio",lr.width()/lr.height());
+            if(!l.optString("resizeMode","stretch").equals("proportional")&&!isFavorite(l)&&Double.isFinite(reference)&&reference>=.05&&reference<=20){
+                float virtualWidth=(float)(lr.height()*reference);
+                if(virtualWidth>0&&Math.abs(virtualWidth-lr.width())>.01f){RectF virtual=new RectF(0,0,virtualWidth,lr.height());c.translate(lr.left,lr.top);c.scale(lr.width()/virtualWidth,1);lr=virtual;}
+            }
             if((l.optString("kind").equals("o_app")||l.optString("kind").equals("o_app_icon"))||(!images.draw(c,lr,l.optString("imageKey"),l.optString("imageFit","contain"),255)&&!drawOriginalDesign(c,lr,l.optString("designAsset")))){
             if(isFavorite(l))drawFavorites(c,lr,l);
             else if(l.optString("kind").equals("o_app")||l.optString("kind").equals("o_app_icon"))drawAppIcon(c,lr,l,l,!l.optString("kind").equals("o_app_icon")&&l.optBoolean("appShowName",true));
@@ -151,13 +157,28 @@ public final class NativeV11Canvas extends View {
             c.restore();}
             c.restore();if(advanced!=null)NativeV11Shape.stroke(c,advanced,outline,getResources().getDisplayMetrics().density);
             if(composited)c.restore();
-            if(b==selected&&!preview){p.setColor(0xff65eaff);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(dp(1));for(float x:new float[]{r.left,r.right})for(float y:new float[]{r.top,r.bottom})c.drawCircle(x,y,dp(3.5f),p);p.setStyle(Paint.Style.FILL);}
+            if(b==selected&&!preview){RectF handles=editRect();p.setColor(editContent?0xffffcc72:0xff65eaff);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(dp(1));if(editContent)c.drawRect(handles,p);for(float x:new float[]{handles.left,handles.right})for(float y:new float[]{handles.top,handles.bottom})c.drawCircle(x,y,dp(3.5f),p);p.setStyle(Paint.Style.FILL);}
         }
         drawContainerControls(c);
         animations.endFrame();
     }
     private static float clamp(float x,float min,float max){return Math.max(min,Math.min(max,x));}
     private int edgeX,edgeY;
+    private boolean editContent,dragContent;
+    private JSONObject dragLayer;
+    private float dragUnitW,dragUnitH;
+    public boolean editingContent(){return editContent;}
+    public void toggleContentEditing(){if(selected==null||layer()==null)return;editContent=!editContent;changed();}
+    private RectF editRect(){JSONObject l=layer();return editContent&&l!=null?layerRect(rect(selected),l):rect(selected);}
+    private void rememberRenderRatio(JSONObject l,RectF old){if(l!=null&&!l.has("renderRatio")&&old.width()>0&&old.height()>0)set(l,"renderRatio",Math.max(.05,Math.min(20,old.width()/old.height())));}
+    private void rememberContainerRatios(JSONObject b){RectF old=rect(b);JSONArray gs=groups(b);for(int g=0;g<gs.length();g++){JSONArray ls=gs.optJSONObject(g).optJSONArray("layers");for(int i=0;i<ls.length();i++){JSONObject l=ls.optJSONObject(i);if(l!=null)rememberRenderRatio(l,layerRect(old,l));}}}
+    private boolean canMoveLayer(JSONObject l){return l!=null&&(l.optDouble("w",100)<100||l.optDouble("h",100)<100);}
+    private void moveLayerPixels(int dx,int dy){
+        JSONObject l=layer();if(l==null)return;RectF r=rect(selected);if(r.width()<=0||r.height()<=0)return;
+        double x=l.optDouble("x",0),y=l.optDouble("y",0),w=l.optDouble("w",100),h=l.optDouble("h",100);
+        double nx=Math.max(0,Math.min(100-w,x+dx*100.0/r.width())),ny=Math.max(0,Math.min(100-h,y+dy*100.0/r.height()));
+        if(nx==x&&ny==y)return;snapshot();set(l,"x",nx);set(l,"y",ny);changed();
+    }
     interface ContainerControls { void open(int action); }
     private ContainerControls containerControls;
     void setContainerControls(ContainerControls callback){containerControls=callback;}
@@ -168,20 +189,38 @@ public final class NativeV11Canvas extends View {
     private void controlRects(){
         if(selected==null||preview)return;
         RectF r=rect(selected);float w=getWidth(),h=getHeight(),d=Math.max(16,Math.min(dp(64),h*.08f)),gap=d*.12f,pad=d*.12f;
+        float reserved=Math.min(Math.min(w,h),dp(44))+pad;
+        d=Math.min(d,Math.max(8,(Math.min(w,h)-2*reserved-3*gap)/4));gap=d*.12f;pad=d*.12f;
         boolean horizontal=val(selected,"x")+val(selected,"w")>82||val(selected,"y")>35;
         float tw=horizontal?4*d+3*gap:d,th=horizontal?d:4*d+3*gap;
         float x=horizontal?r.left:r.right+gap+pad,y=horizontal?(val(selected,"y")<19?r.bottom+pad:r.top-th-pad):r.top+r.height()*.04f;
-        x=clamp(x,pad,Math.max(pad,w-tw-pad));y=clamp(y,pad,Math.max(pad,h-th-pad));
+        tw=horizontal?4*d+3*gap:d;th=horizontal?d:4*d+3*gap;
+        x=clamp(x,reserved,Math.max(reserved,w-tw-reserved));y=clamp(y,h*.15f,Math.max(h*.15f,h-th-reserved));
         for(int i=0;i<4;i++){float l=x+(horizontal?i*(d+gap):0),t=y+(horizontal?0:i*(d+gap));contextButtons[i].set(l,t,l+d,t+d);}
-        float cx=w/2,cy=h/2,left=pad,right=w-pad-d,top=h*.20f,bottom=h-d-pad;
+        float cx=w/2,cy=h/2,left=reserved,right=w-reserved-d,top=h*.17f,bottom=h-reserved-d;
         for(int i=0;i<2;i++){
             float xx=cx-d-gap/2+i*(d+gap);
             fineButtons[i].set(xx,top,xx+d,top+d);fineButtons[i+2].set(xx,bottom,xx+d,bottom+d);
             float yy=cy-d-gap/2+i*(d+gap);
             fineButtons[i+4].set(left,yy,left+d,yy+d);fineButtons[i+6].set(right,yy,right+d,yy+d);
         }
+        // Keep the entire hit rectangle clear of the contextual controls and other fine buttons.
+        for(int i=0;i<8;i++){
+            RectF wanted=new RectF(fineButtons[i]);boolean placed=false;
+            for(int step=0;step<40&&!placed;step++){
+                int shift=step==0?0:((step+1)/2)*(step%2==1?1:-1);
+                RectF trial=new RectF(wanted);
+                if(i<4)trial.offset(shift*(d+gap),0);else trial.offset(0,shift*(d+gap));
+                if(trial.left<reserved||trial.right>w-reserved||trial.top<h*.15f||trial.bottom>h-reserved)continue;
+                boolean overlap=false;for(RectF cb:contextButtons){RectF safe=new RectF(cb);safe.inset(-gap,-gap);if(RectF.intersects(trial,safe)){overlap=true;break;}}
+                for(int j=0;j<i&&!overlap;j++){RectF safe=new RectF(fineButtons[j]);safe.inset(-gap,-gap);if(RectF.intersects(trial,safe))overlap=true;}
+                if(!overlap){fineButtons[i].set(trial);placed=true;}
+            }
+            if(!placed)fineButtons[i].setEmpty();
+        }
     }
     private void drawControl(Canvas canvas,RectF r,String glyph,int color){
+        if(r.isEmpty())return;
         Paint q=controlPaint;float radius=r.width()/2;
         q.setStyle(Paint.Style.FILL);q.setColor(0xff101c28);canvas.drawCircle(r.centerX(),r.centerY(),radius,q);
         q.setStyle(Paint.Style.STROKE);q.setStrokeWidth(Math.max(1,r.width()*.055f));q.setColor(0xff80b9ce);canvas.drawCircle(r.centerX(),r.centerY(),radius-q.getStrokeWidth()/2,q);
@@ -196,17 +235,14 @@ public final class NativeV11Canvas extends View {
         for(int i=0;i<4;i++)drawControl(canvas,contextButtons[i],glyph[i],i==1?0xffff5348:Color.WHITE);
         String[] arrows={"↑","↓","↓","↑","→","←","←","→"};
         for(int i=0;i<8;i++)drawControl(canvas,fineButtons[i],arrows[i],Color.WHITE);
-        RectF r=rect(selected);q.setColor(0xff65eaff);q.setStyle(Paint.Style.FILL);q.setTextAlign(Paint.Align.CENTER);q.setTextSize(dp(18));
+        RectF r=editRect();q.setColor(editContent?0xffffcc72:0xff65eaff);q.setStyle(Paint.Style.FILL);q.setTextAlign(Paint.Align.CENTER);q.setTextSize(dp(18));
         for(int i=0;i<4;i++){float x=i<2?r.centerX():i==2?r.left:r.right,y=i==0?r.top-dp(6):i==1?r.bottom+dp(6):r.centerY();canvas.drawText(new String[]{"⌃","⌄","‹","›"}[i],x,y-(q.ascent()+q.descent())/2,q);}
     }
     private int hitControl(float x,float y){if(selected==null||preview)return -1;controlRects();for(int i=0;i<4;i++)if(contextButtons[i].contains(x,y))return i;for(int i=0;i<8;i++)if(fineButtons[i].contains(x,y))return i+4;return -1;}
     private void fineStep(int i){
-        if(selected==null)return;snapshot();float x=val(selected,"x"),y=val(selected,"y"),w=val(selected,"w"),h=val(selected,"h");
-        if(i==0||i==1){float bottom=y+h;y=clamp(y+(i==0?-1:1),0,bottom-2);h=bottom-y;}
-        else if(i==2||i==3)h=clamp(h+(i==2?1:-1),2,100-y);
-        else if(i==4||i==5){float right=x+w;x=clamp(x+(i==4?1:-1),0,right-2);w=right-x;}
-        else w=clamp(w+(i==6?-1:1),2,100-x);
-        set(selected,"x",x);set(selected,"y",y);set(selected,"w",w);set(selected,"h",h);changed();
+        if(selected==null)return;
+        int[] dx={0,0,0,0,1,-1,-1,1},dy={-1,1,1,-1,0,0,0,0};
+        if(i>=0&&i<8)moveLayerPixels(dx[i],dy[i]);
     }
     private final java.util.WeakHashMap<JSONObject,Integer> favoritePages=new java.util.WeakHashMap<>();
     private JSONObject favoriteSwipe;
@@ -238,7 +274,7 @@ public final class NativeV11Canvas extends View {
         if(getWidth()<=0||getHeight()<=0)return false;
         int action=e.getActionMasked();
         if(action==MotionEvent.ACTION_DOWN){
-            pointer=e.getPointerId(0);downX=e.getX();downY=e.getY();drag=false;resize=false;moved=false;edgeX=edgeY=0;
+            pointer=e.getPointerId(0);downX=e.getX();downY=e.getY();drag=false;resize=false;moved=false;dragContent=false;dragLayer=null;edgeX=edgeY=0;
             pressedControl=-1;favoriteSwipe=null;
             if(!preview&&selected!=null){
                 int hit=hitControl(downX,downY);
@@ -246,15 +282,19 @@ public final class NativeV11Canvas extends View {
                 if(hit==3){before=state.toString();x0=val(selected,"x");y0=val(selected,"y");w0=val(selected,"w");h0=val(selected,"h");drag=true;return true;}
             }
             if(preview){favoriteSwipe=favoriteAt(downX,downY);return true;}
-            if(selected!=null){RectF r=rect(selected);float d=dp(24);
+            if(selected!=null){RectF r=editRect();float d=Math.min(dp(24),Math.max(dp(4),Math.min(r.width(),r.height())*.22f));
                 edgeX=Math.abs(downX-r.left)<=d?-1:Math.abs(downX-r.right)<=d?1:0;edgeY=Math.abs(downY-r.top)<=d?-1:Math.abs(downY-r.bottom)<=d?1:0;
                 if(downY<r.top-d||downY>r.bottom+d)edgeX=0;
                 if(downX<r.left-d||downX>r.right+d)edgeY=0;
                 resize=edgeX!=0||edgeY!=0;
             }
-            if(!resize){selected=null;layerIndex=0;for(int i=boxes().length()-1;i>=0;i--){JSONObject b=boxes().optJSONObject(i);if(rect(b).contains(downX,downY)){selected=b;break;}}}
+            if(!resize&&!(editContent&&selected!=null&&rect(selected).contains(downX,downY))){JSONObject previous=selected;selected=null;for(int i=boxes().length()-1;i>=0;i--){JSONObject b=boxes().optJSONObject(i);if(rect(b).contains(downX,downY)){selected=b;break;}}if(previous!=selected){layerIndex=0;editContent=false;}}
             if(selected==null){outside.run();changed();return true;}
-            before=state.toString();x0=val(selected,"x");y0=val(selected,"y");w0=val(selected,"w");h0=val(selected,"h");drag=true;changed();return true;
+            before=state.toString();
+            dragContent=editContent&&layer()!=null;dragLayer=dragContent?layer():selected;
+            RectF bounds=rect(selected);dragUnitW=dragContent?bounds.width():getWidth();dragUnitH=dragContent?bounds.height():getHeight();
+            x0=(float)dragLayer.optDouble("x",0);y0=(float)dragLayer.optDouble("y",0);w0=(float)dragLayer.optDouble("w",100);h0=(float)dragLayer.optDouble("h",100);
+            drag=true;changed();return true;
         }
         if(pressedControl>=0){
             if(action==MotionEvent.ACTION_CANCEL){pressedControl=-1;pointer=-1;return true;}
@@ -264,9 +304,12 @@ public final class NativeV11Canvas extends View {
         if(action==MotionEvent.ACTION_POINTER_DOWN&&preview){pointer=-1;return true;}
         if(action==MotionEvent.ACTION_MOVE&&drag&&selected!=null){
             int i=e.findPointerIndex(pointer);if(i<0)return true;float dx=e.getX(i)-downX,dy=e.getY(i)-downY;if(!moved&&Math.hypot(dx,dy)<dp(3))return true;
-            moved=true;dx=dx*100/getWidth();dy=dy*100/getHeight();
-            if(resize){float left=edgeX<0?clamp(x0+dx,0,x0+w0-2):x0,right=edgeX>0?clamp(x0+w0+dx,x0+2,100):x0+w0;float top=edgeY<0?clamp(y0+dy,0,y0+h0-2):y0,bottom=edgeY>0?clamp(y0+h0+dy,y0+2,100):y0+h0;set(selected,"x",left);set(selected,"y",top);set(selected,"w",right-left);set(selected,"h",bottom-top);}
-            else{set(selected,"x",clamp(x0+dx,0,100-w0));set(selected,"y",clamp(y0+dy,0,100-h0));}
+            JSONObject target=dragLayer==null?selected:dragLayer;
+            if(!moved&&resize){if(dragContent)rememberRenderRatio(target,layerRect(rect(selected),target));else rememberContainerRatios(selected);}
+            moved=true;dx=dx*100/(dragLayer==null?getWidth():Math.max(1,dragUnitW));dy=dy*100/(dragLayer==null?getHeight():Math.max(1,dragUnitH));
+            float minimum=dragContent?3:2;
+            if(resize){float left=edgeX<0?clamp(x0+dx,0,x0+w0-minimum):x0,right=edgeX>0?clamp(x0+w0+dx,x0+minimum,100):x0+w0;float top=edgeY<0?clamp(y0+dy,0,y0+h0-minimum):y0,bottom=edgeY>0?clamp(y0+h0+dy,y0+minimum,100):y0+h0;set(target,"x",left);set(target,"y",top);set(target,"w",right-left);set(target,"h",bottom-top);}
+            else{set(target,"x",clamp(x0+dx,0,100-w0));set(target,"y",clamp(y0+dy,0,100-h0));}
             changed();return true;
         }
         if(action==MotionEvent.ACTION_CANCEL){if(drag&&moved){state=parse(before);deselect();}drag=false;pointer=-1;return true;}
@@ -328,8 +371,11 @@ public final class NativeV11Canvas extends View {
     public double layerNumber(String k,double fallback){JSONObject l=layer();return l==null?fallback:l.optDouble(k,fallback);}
     public void setLayerString(String k,String value){if(layer()==null)return;snapshot();set(layer(),k,value);changed();}
     public void setLayerNumber(String k,double value){JSONObject l=layer();if(l==null||Double.isNaN(value)||Double.isInfinite(value))return;snapshot();
-        if(k.equals("x")||k.equals("y"))value=Math.max(0,Math.min(97,value));
-        if(k.equals("w")||k.equals("h"))value=Math.max(3,Math.min(100,value));
+        if(k.equals("w")||k.equals("h"))rememberRenderRatio(l,layerRect(rect(selected),l));
+        if(k.equals("x"))value=Math.max(0,Math.min(100-l.optDouble("w",100),value));
+        if(k.equals("y"))value=Math.max(0,Math.min(100-l.optDouble("h",100),value));
+        if(k.equals("w"))value=Math.max(3,Math.min(100-l.optDouble("x",0),value));
+        if(k.equals("h"))value=Math.max(3,Math.min(100-l.optDouble("y",0),value));
         if(k.equals("opacity"))value=Math.max(0,Math.min(1,value));
         if(k.equals("font"))value=Math.max(8,Math.min(100,value));
         set(l,k,value);set(l,"w",Math.min(l.optDouble("w",100),100-l.optDouble("x",0)));set(l,"h",Math.min(l.optDouble("h",100),100-l.optDouble("y",0)));changed();
@@ -359,7 +405,7 @@ public final class NativeV11Canvas extends View {
             case "opacity":value=Math.max(0,Math.min(1,value));break;
             default:return false;
         }
-        snapshot();set(selected,k,value);changed();return true;
+        snapshot();if(k.equals("w")||k.equals("h"))rememberContainerRatios(selected);set(selected,k,value);changed();return true;
     }
     public void setBoxStyle(String style){if(selected==null)return;snapshot();selected.remove("bidShape");set(selected,"style",style);changed();}
     private Bitmap facadeForToolbar;
