@@ -220,7 +220,7 @@ public final class NativeV11Activity extends Activity {
                         canvas.drawText(id.equals("text")?"DJ88 BID":"—",r.centerX(),r.centerY(),previewPaint);
                     }
                 };
-                addVariantCard(cards,label+(count>1?" "+variant:""),image,supported?()->addCatalogWidget(id,variant):null);
+                addVariantCard(cards,label+(count>1?" "+variant:"")+(supported?"":" · limitat"),image,supported?()->addCatalogWidget(id,variant):()->showUnavailableWidget(id,label));
             }
         }
         if(key.toLowerCase(java.util.Locale.ROOT).contains("design")){
@@ -241,6 +241,7 @@ public final class NativeV11Activity extends Activity {
         addRow("＋ Smart Container",()->showSmartConfig(false));
         addRow("GPS · activează datele reale",this::enableGps);
         addRow(weatherEnabled?"Meteo GPS · dezactivează":"Meteo GPS și adresă · activează",this::toggleWeather);
+        addRow("Diagnostic funcții V11",this::showCapabilityDiagnostics);
         addRow("Diagnostic randare",()->new android.app.AlertDialog.Builder(this).setTitle("Cadre Android").setMessage(frameMonitor==null?"Indisponibil pe această versiune Android":frameMonitor.report()).setPositiveButton("OK",null).show());
         addRow("Audio Player · alege playerul",this::choosePlayer);
         addRow("Acces media Android",this::requestMediaAccess);
@@ -811,16 +812,21 @@ public final class NativeV11Activity extends Activity {
     }
     private void stopMap(){if(mapOverlay!=null){mapOverlay.release();root.removeView(mapOverlay);mapOverlay=null;}mapConfig=null;}
 
-    private void chooseAndroidWidget(boolean existing){
+    private void chooseAndroidWidget(boolean existing){chooseAndroidWidget(existing,null);}
+    private void chooseAndroidWidget(boolean existing,String[] packages){
         if(!instruments.stationary()){notice("Configurează widgetul numai cu staționare GPS confirmată.");return;}
         newPanel();addRow("‹ Înapoi",()->showSmartConfig(existing));addRow("Widgeturi publicate de aplicații",null);
+        int found=0;
         for(android.appwidget.AppWidgetProviderInfo info:widgetHost.providers()){
+            if(packages!=null&&!java.util.Arrays.asList(packages).contains(info.provider.getPackageName()))continue;
+            found++;
             String label=info.loadLabel(getPackageManager());
             addRow(label+" · "+info.provider.getPackageName(),()->{
                 if(!instruments.stationary()){notice("Staționare neconfirmată.");return;}
                 widgetHost.bind(info,(id,name)->{scene.assignSmart("androidWidget",name,Integer.toString(id),existing);closePanel();notice("Widget autorizat. Deschide-l în previzualizare.");});
             });
         }
+        if(found==0)addRow("Niciun widget public compatibil detectat.",null);
         addRow("Conținutul și dimensiunile depind de furnizor. Un widget nu este aplicația completă.",null);
     }
     private void openAndroidWidget(JSONObject action){
@@ -872,5 +878,39 @@ public final class NativeV11Activity extends Activity {
             String label=info.loadLabel(getPackageManager()).toString(),target=info.activityInfo.packageName+"/"+info.activityInfo.name;
             addRow(label,()->{if(!scene.addFavorite(target,label))notice("Aplicație deja adăugată sau limită atinsă.");showFavorites();});
         }});
+    }
+
+    private static String limitation(String id){
+        switch(id){
+            case "boost":return "Furnizorul Boost original nu este identificat. Nu se închid procese sau aplicații și nu se simulează optimizarea RAM.";
+            case "visualizer":case "visualizer2":return "Sesiunea audio a playerului extern nu este disponibilă prin interfața media folosită. Nu capturăm microfonul sau mixul audio general.";
+            case "n_navi_help":return "Nu este disponibil un flux public verificat pentru indicații de navigație. Poți alege un widget public al aplicației de navigație.";
+            case "n_radar_help":return "Nu este disponibil un furnizor verificat pentru alerte radar. Poți alege un widget public al unei aplicații instalate, dacă există.";
+            case "o_info":return "Notificările generale nu sunt citite, pentru protejarea mesajelor și conversațiilor private.";
+            default:return "Funcția nu este încă portată.";
+        }
+    }
+    private void showCapabilityDiagnostics(){
+        newPanel();addRow("Funcții cu furnizor indisponibil",null);
+        String[] ids={"boost","visualizer","visualizer2","n_navi_help","n_radar_help","o_info"};
+        String[] names={"Boost","Visualization","Visualization 2","Notificări navigație","Notificări radar","Notifications"};
+        for(int n=0;n<ids.length;n++){final String id=ids[n],label=names[n];addRow(label,()->showUnavailableWidget(id,label));}
+        addRow("‹ Înapoi",this::showMainMenu);
+    }
+    private void showUnavailableWidget(String id,String label){
+        android.app.AlertDialog.Builder dialog=new android.app.AlertDialog.Builder(this).setTitle(label).setMessage(limitation(id)).setNegativeButton("Închide",null);
+        if(id.equals("boost"))dialog.setPositiveButton("Stare RAM", (dlg,n)->showMemoryStatus());
+        else if(id.equals("n_navi_help"))dialog.setPositiveButton("Widget navigație",(dlg,n)->chooseAndroidWidget(false,new String[]{"com.google.android.apps.maps","com.waze","ru.yandex.yandexnavi","ru.dublgis.dgismobile"}));
+        else if(id.equals("n_radar_help")||id.equals("visualizer")||id.equals("visualizer2"))dialog.setPositiveButton("Widget public alternativ",(dlg,n)->chooseAndroidWidget(false));
+        else if(id.equals("o_info"))dialog.setPositiveButton("Diagnostic sistem",(dlg,n)->showMemoryStatus());
+        dialog.show();
+    }
+    private void showMemoryStatus(){
+        android.app.ActivityManager manager=(android.app.ActivityManager)getSystemService(ACTIVITY_SERVICE);
+        if(manager==null){notice("Stare RAM indisponibilă.");return;}
+        android.app.ActivityManager.MemoryInfo info=new android.app.ActivityManager.MemoryInfo();
+        manager.getMemoryInfo(info);
+        String status=info.totalMem>0?String.format(java.util.Locale.ROOT,"RAM disponibilă: %.0f MiB / %.0f MiB\nMemorie redusă: %s",info.availMem/1048576.0,info.totalMem/1048576.0,info.lowMemory?"Da":"Nu"):"RAM indisponibilă";
+        new android.app.AlertDialog.Builder(this).setTitle("Stare RAM · doar informare").setMessage(status).setPositiveButton("OK",null).show();
     }
 }
