@@ -131,7 +131,8 @@ public final class NativeV11Canvas extends View {
             JSONArray layers=activeLayers(b);
             for(int li=0;li<layers.length();li++){JSONObject l=layers.optJSONObject(li);if(l==null)continue;String show=l.optString("show","none");if(preview&&!eventMatches(show))continue;RectF lr=layerRect(r,l);if(lr.isEmpty()||lr.right<0||lr.bottom<0||lr.left>getWidth()||lr.top>getHeight())continue;int alpha=Math.max(0,Math.min(255,Math.round((float)l.optDouble("opacity",1)*255)));if(alpha==0)continue;if(alpha==255){c.save();c.clipRect(lr);}else c.saveLayerAlpha(lr,alpha);
             if(!images.draw(c,lr,l.optString("imageKey"),l.optString("imageFit","contain"),255)&&!drawOriginalDesign(c,lr,l.optString("designAsset"))){
-            if(l.optString("kind").equals("o_app")||l.optString("kind").equals("o_app_icon"))instruments.drawApp(c,lr,l.optString("target"),l.optString("actionLabel"),l.optString("kind").equals("o_app_icon"),l.optInt("color",resolvedColor("text")));
+            if(isFavorite(l))drawFavorites(c,lr,l);
+            else if(l.optString("kind").equals("o_app")||l.optString("kind").equals("o_app_icon"))instruments.drawApp(c,lr,l.optString("target"),l.optString("actionLabel"),l.optString("kind").equals("o_app_icon"),l.optInt("color",resolvedColor("text")));
             else if(NativeV11Instruments.supports(l.optString("kind")))instruments.draw(c,lr,l.optString("kind"),theme(),l.optInt("variant"),l.optInt("color",resolvedColor("text")));
             drawDecoration(c,lr,l);
             if(l.optString("kind").equals("diamond"))art.draw(c,lr,l.optString("preset"),l.optInt("glass",72),l.optInt("rim",100),false);
@@ -294,6 +295,7 @@ public final class NativeV11Canvas extends View {
             JSONArray layers=activeLayers(b);for(int j=layers.length()-1;j>=0;j--){
                 JSONObject l=layers.optJSONObject(j);if(l==null||l.optDouble("opacity",1)<=0||!eventMatches(l.optString("show","none")))continue;
                 RectF hit=layerRect(r,l);if(!hit.contains(x,y))continue;
+                if(isFavorite(l)){JSONArray list=l.optJSONArray("favorites");if(list!=null)for(int f=0;f<list.length();f++){JSONObject app=list.optJSONObject(f);if(app!=null&&favoriteCell(hit,l,f,list.length()).contains(x,y)){actions.run(app);return;}}return;}
                 if(!l.optString("action","Empty").equals("Empty")){actions.run(l);return;}
                 String id=l.optString("kind");if(NativeV11Instruments.clickable(id)){
                     JSONObject request=new JSONObject();set(request,"action","V11Widget");set(request,"kind",id);set(request,"fraction",Math.max(0,Math.min(1,(x-hit.left)/Math.max(1,hit.width()))));actions.run(request);return;
@@ -358,4 +360,11 @@ public final class NativeV11Canvas extends View {
         JSONObject l=makeLayer("container");set(l,"name",label);set(l,"designAsset",key);set(b,"groups",new JSONArray().put(makeGroup(l)));set(b,"active",0);
         boxes().put(b);selected=b;layerIndex=0;preview=false;changed();
     }
+
+    private static boolean isFavorite(JSONObject l){String k=l.optString("kind");return k.equals("o_favorite")||k.equals("o_favorite_h");}
+    public JSONArray favoriteApps(){JSONObject l=layer();JSONArray list=l==null?null:l.optJSONArray("favorites");return list==null?new JSONArray():parse("{\"list\":"+list.toString()+"}").optJSONArray("list");}
+    public boolean addFavorite(String target,String label){JSONObject l=layer();if(l==null||!isFavorite(l))return false;JSONArray list=l.optJSONArray("favorites");if(list==null)list=new JSONArray();if(list.length()>=12)return false;for(int n=0;n<list.length();n++){JSONObject item=list.optJSONObject(n);if(item!=null&&target.equals(item.optString("target")))return false;}snapshot();JSONObject item=new JSONObject();set(item,"action","Your application");set(item,"target",target);set(item,"actionLabel",label);list.put(item);set(l,"favorites",list);changed();return true;}
+    public void removeFavorite(int n){JSONObject l=layer();if(l==null||!isFavorite(l))return;JSONArray list=l.optJSONArray("favorites");if(list==null||n<0||n>=list.length())return;snapshot();list.remove(n);changed();}
+    private RectF favoriteCell(RectF r,JSONObject l,int n,int count){int cols=l.optString("kind").equals("o_favorite_h")?count:Math.min(count,Math.max(1,(int)Math.ceil(Math.sqrt(count))));int rows=(count+cols-1)/cols;float w=r.width()/cols,h=r.height()/rows;return new RectF(r.left+(n%cols)*w,r.top+(n/cols)*h,r.left+(n%cols+1)*w,r.top+(n/cols+1)*h);}
+    private void drawFavorites(Canvas c,RectF r,JSONObject l){JSONArray list=l.optJSONArray("favorites");if(list==null||list.length()==0){instruments.draw(c,r,l.optString("kind"),theme(),l.optInt("variant"),resolvedColor("text"));return;}int count=Math.min(12,list.length());for(int n=0;n<count;n++){JSONObject item=list.optJSONObject(n);if(item==null)continue;RectF cell=favoriteCell(r,l,n,count);cell.inset(cell.width()*.04f,cell.height()*.04f);instruments.drawApp(c,cell,item.optString("target"),item.optString("actionLabel"),false,resolvedColor("text"));}}
 }

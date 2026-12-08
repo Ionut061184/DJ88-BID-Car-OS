@@ -38,6 +38,8 @@ final class NativeV11Instruments {
  private String condition(){int code=weather.optInt("code",-1);if(code<0)return "Meteo indisponibil";if(code==0)return "Senin";if(code<=3)return "Nori";if(code==45||code==48)return "Ceață";if(code>=95)return "Furtună";if(code>=71&&code<=77||code==85||code==86)return "Ninsoare";return "Precipitații";}
  private final V11AndroidMedia media;
  private final V11AndroidSystem system;
+ private double cpuTemperature=Double.NaN;
+ private long cpuAt;
  private final V11TripMetrics trip=new V11TripMetrics();
  private final V11SpeedSamples speedSamples=new V11SpeedSamples();
  private V11MediaSnapshot playback=V11MediaSnapshot.unavailable(false);
@@ -50,12 +52,13 @@ final class NativeV11Instruments {
  private final Paint p=new Paint(3);
  private final NativeV11TextureCache cache;
  NativeV11Instruments(Context c,NativeV11TextureCache cache){ctx=c;this.cache=cache;originals=read("original-assets.json");media=new V11AndroidMedia(c);system=new V11AndroidSystem(c);sys=new V11SystemSnapshot(null,null,-1,-1,-1,-1,-1);index=read("instrument-index.json");layouts=read("instrument-layouts.json");gauges=read("instrument-gauge.json");}
- private static final Set<String> SUPPORTED=new HashSet<>(Arrays.asList("d_analog_clock","d_clock","d_data","s_analog_speed","s_speed","speedometer","speed_fon","n_altitude","n_compass","n_navigation","n_address","n_sputnik","n_inclinometr","o_app","o_app_icon","settings","o_menu","o_mic","o_movement","w_weather","sys_weather",
+ private static final Set<String> SUPPORTED=new HashSet<>(Arrays.asList("d_analog_clock","d_clock","d_data","s_analog_speed","s_speed","speedometer","speed_fon","n_altitude","n_compass","n_navigation","n_address","n_sputnik","n_inclinometr","o_app","o_app_icon","settings","o_menu","o_mic","o_movement","o_favorite","o_favorite_h","o_car","a_cput","w_weather","sys_weather",
  "p_prew","p_play","p_next","p_album","p_album_tv","p_song_tv","p_progress","p_time_start_tv","p_vol_min","p_vol_max","p_player",
  "s_diagram","c_0_60_time","c_0_100_time","c_0_150_time","c_1_4_time","c_average_speed","c_odometr","c_speed_max","c_time_all","c_time_stop","c_time_work","a_bluetooth","a_wi_fi","a_battery","a_light"));
  static boolean supports(String k){return SUPPORTED.contains(k);}
  void poll(){
   playback=media.snapshot();sys=system.snapshot();
+  long sampleTime=android.os.SystemClock.elapsedRealtime();if(cpuAt==0||sampleTime-cpuAt>=10000){try{cpuTemperature=NativeV11CpuTemperature.read();}catch(RuntimeException e){cpuTemperature=Double.NaN;}cpuAt=sampleTime;}
   String track=playback.available?playback.artist+"\n"+playback.title:"";
   if(!lastTrack.isEmpty()&&!track.isEmpty()&&!track.equals(lastTrack))songEventUntil=android.os.SystemClock.elapsedRealtime()+3000;
   long now=android.os.SystemClock.elapsedRealtime();if(!track.equals(lastTrack)||(cover==null&&playback.available&&now>=nextCoverRetry)){cover=playback.available?media.cover():null;nextCoverRetry=now+10000;}
@@ -160,6 +163,9 @@ final class NativeV11Instruments {
  case "speedometer":if(!Float.isNaN(kmh)){int best=0;float err=Float.MAX_VALUE;Iterator<String> it=index.keys();while(it.hasNext()){String k=it.next();if(!k.startsWith("frames/"))continue;try{int n=Integer.parseInt(k.substring(7));if(Math.abs(n-kmh)<err){err=Math.abs(n-kmh);best=n;}}catch(Exception ignored){}}image(c,r,"frames/"+best,0);}break;
  case "speed_fon":image(c,r,"icons/speed_fon",0);break;
  case "s_speed":text(c,r,Float.isNaN(kmh)?"—":Integer.toString(Math.round(kmh)),color,.58f);break;
+ case "a_cput":text(c,r,Double.isFinite(cpuTemperature)?String.format(Locale.ROOT,"CPU %.1f °C",cpuTemperature):"CPU —",color,.4f);break;
+ case "o_car":{Bitmap logo=cache.asset(ctx,originals.optString("CLP11/car_splash",""));if(logo!=null){p.setColor(Color.WHITE);p.setAlpha(255);c.drawBitmap(logo,null,NativeV11Images.fit(r,logo.getWidth(),logo.getHeight(),"contain"),p);}else text(c,r,"Alege sigla",color,.4f);break;}
+ case "o_favorite":case "o_favorite_h":text(c,r,"Favorite · configurează",color,.35f);break;
  case "o_app":case "o_app_icon":text(c,r,"Alege aplicația",color,.36f);break;
  case "settings":case "o_menu":case "o_mic":if(hasSourceArtwork(id,theme,v))drawSourcePreview(c,r,id,theme,v);else text(c,r,id.equals("settings")?"Setări":id.equals("o_menu")?"Aplicații":"Voce",color,.4f);break;
  case "o_movement":text(c,r,moving()?"Deplasare":stationary()?"Staționare":"GPS —",color,.4f);break;

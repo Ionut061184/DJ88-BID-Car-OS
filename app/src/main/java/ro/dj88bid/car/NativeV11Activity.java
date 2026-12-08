@@ -409,6 +409,8 @@ public final class NativeV11Activity extends Activity {
         }
         addRow("Font",()->new android.app.AlertDialog.Builder(this).setTitle("Font").setItems(new String[]{"system-ui","serif","monospace","sans-serif"},(d,i)->{scene.setLayerString("fontFamily",new String[]{"sans-serif","serif","monospace","sans-serif"}[i]);showLayerProperties();}).show());
         if(scene.isDiamond())addRow("Diamond · Proprietăți",this::showDiamondProperties);
+        if(scene.layerKind().equals("o_favorite")||scene.layerKind().equals("o_favorite_h"))addRow("Configurează favorite",this::showFavorites);
+        if(scene.layerKind().equals("o_car"))addRow("Schimbă sigla mașinii",()->pickImage(PICK_LAYER));
         if(scene.layerKind().equals("o_app")||scene.layerKind().equals("o_app_icon"))addRow("Alege aplicația",()->showInstalled(false,true));
         addRow("Imagine originală / iconiță",()->pickImage(PICK_LAYER));
         addRow("Încadrare imagine · "+scene.layerString("imageFit","contain"),()->new android.app.AlertDialog.Builder(this).setTitle("Imagine").setItems(new String[]{"Păstrează integral","Umple containerul"},(dlg,n)->{scene.setLayerString("imageFit",n==0?"contain":"cover");showLayerProperties();}).show());
@@ -850,6 +852,7 @@ public final class NativeV11Activity extends Activity {
         scene.add(id,variant);closePanel();
         if(id.equals("image"))pickImage(PICK_LAYER);
         else if(id.equals("o_app")||id.equals("o_app_icon"))showInstalled(false,true);
+        else if(id.equals("o_favorite")||id.equals("o_favorite_h"))showFavorites();
     }
     private void showLaunchableApps(){
         edge="right";newPanel();addRow("Aplicații instalate · lansare",null);
@@ -859,5 +862,15 @@ public final class NativeV11Activity extends Activity {
                 try{startActivity(new android.content.Intent(android.content.Intent.ACTION_MAIN).addCategory(android.content.Intent.CATEGORY_LAUNCHER).setClassName(info.activityInfo.packageName,info.activityInfo.name));}
                 catch(RuntimeException e){notice("Aplicația nu poate fi deschisă.");}});
         }
+    }
+
+    private void showFavorites(){
+        edge="right";newPanel();addRow("‹ Înapoi",this::showLayerProperties);addRow("Favorite · maximum 12 aplicații",null);
+        JSONArray list=scene.favoriteApps();
+        for(int n=0;n<list.length();n++){final int index=n;JSONObject item=list.optJSONObject(n);if(item!=null)addRow("✕ "+item.optString("actionLabel"),()->confirm("Elimini aplicația din favorite?",()->{scene.removeFavorite(index);showFavorites();}));}
+        addRow("＋ Adaugă aplicație",()->{newPanel();addRow("‹ Înapoi",this::showFavorites);for(android.content.pm.ResolveInfo info:installedApps()){
+            String label=info.loadLabel(getPackageManager()).toString(),target=info.activityInfo.packageName+"/"+info.activityInfo.name;
+            addRow(label,()->{if(!scene.addFavorite(target,label))notice("Aplicație deja adăugată sau limită atinsă.");showFavorites();});
+        }});
     }
 }
