@@ -311,6 +311,7 @@ public final class NativeV11Activity extends Activity {
             addRow("Layers widget",this::showLayers);
             addRow("Proprietăți strat / grup · BID",this::showLayerProperties);
             addRow("Geometrie container (%)",this::showBoxGeometry);
+            addRow(scene.editingContent()?"Redimensionează containerul":"Redimensionează conținutul selectat",()->{scene.toggleContentEditing();closePanel();});
             addRow("Background widgets",this::showBoxStyles);
             addRow("Formă container",()->showShapeEditor(false,scene.shapeDraft()));
         }
@@ -415,6 +416,9 @@ public final class NativeV11Activity extends Activity {
         textField("Nume grup",scene.groupName(scene.activeGroupIndex()),scene::renameGroup);
         if(scene.layerCount()==0){addRow("Activare grup la eveniment · "+scene.groupEvent(),()->showEvents(true));addRow("＋ Adaugă strat",()->chooseLayerType(false));addRow("OK",this::closePanel);return;}
         textField("Name",scene.layerString("name",""),v->scene.setLayerString("name",v));
+        addRow("Redimensionează conținutul cu un deget",()->{if(!scene.editingContent())scene.toggleContentEditing();closePanel();});
+        addRow("Scalare · "+(scene.layerString("resizeMode","stretch").equals("proportional")?"Proporțională":"Independentă X/Y"),()->{scene.setLayerString("resizeMode",scene.layerString("resizeMode","stretch").equals("proportional")?"stretch":"proportional");showLayerProperties();});
+        addRow("Săgețile deplasează stratul selectat cu 1 pixel. Redu W/H pentru a avea spațiu de deplasare.",null);
         if(scene.layerKind().equals("text"))textField("Text liber",scene.selectedText(),scene::editText);
         for(String k:new String[]{"x","y","w","h","font","opacity"}){
             String label=k.equals("font")?"Dimensiune text":k.equals("opacity")?"Transparență":k.toUpperCase()+" %";
