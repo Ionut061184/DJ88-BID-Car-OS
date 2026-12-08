@@ -6,6 +6,7 @@ android {
         manifestPlaceholders["bidGoogleMapsKey"] = System.getenv("BID_GOOGLE_MAPS_KEY")?.takeIf { it.isNotBlank() } ?: "BID_KEY_NOT_CONFIGURED"
         applicationId = "ro.dj88bid.car"
         minSdk = 23
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         targetSdk = 28
         // GitHub Actions gives each build a monotonically increasing versionCode.
         // This does not solve Android's signing-certificate compatibility requirement.
@@ -66,4 +67,8 @@ android {
     kotlinOptions { jvmTarget = "17" }
 }
 
-dependencies { implementation("com.google.android.gms:play-services-maps:19.0.0") }
+dependencies {
+    implementation("com.google.android.gms:play-services-maps:19.0.0")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+}
