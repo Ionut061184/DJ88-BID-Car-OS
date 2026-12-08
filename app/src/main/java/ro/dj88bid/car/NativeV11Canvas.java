@@ -229,7 +229,7 @@ public final class NativeV11Canvas extends View {
         // The V11 official artwork contains the original top toolbar. Retain its strip
         // over alternate wallpapers; layout is provisional until screenshot validation.
         if(!key.equals("official")||Color.alpha(resolvedColor("wall"))>0){
-            if(facadeForToolbar==null)try(java.io.InputStream in=getContext().getAssets().open("v11_native/facade.webp")){facadeForToolbar=BitmapFactory.decodeStream(in);}catch(java.io.IOException ex){}
+            if(facadeForToolbar==null)try(java.io.InputStream in=getContext().getAssets().open("v11_native/facade.webp")){BitmapFactory.Options opt=new BitmapFactory.Options();opt.inScaled=false;opt.inPreferredConfig=Bitmap.Config.ARGB_8888;facadeForToolbar=BitmapFactory.decodeStream(in,null,opt);}catch(java.io.IOException ex){}
             if(facadeForToolbar!=null){int top=Math.round(facadeForToolbar.getHeight()*.14f);p.setColor(Color.WHITE);canvas.drawBitmap(facadeForToolbar,new Rect(0,0,facadeForToolbar.getWidth(),top),new RectF(0,0,full.width(),full.height()*.14f),p);}
         }
     }

@@ -1,4 +1,4 @@
-function fit(){const el=document.getElementById('stage');const s=Math.min(innerWidth/1280,innerHeight/720);el.style.transform='scale('+s+')';el.style.left=((innerWidth-1280*s)/2)+'px';el.style.top=((innerHeight-720*s)/2)+'px'}addEventListener('resize',fit);fit();
+function fit(){const el=document.getElementById('stage');if(!el||innerWidth<=0||innerHeight<=0)return;const s=Math.min(innerWidth/1280,innerHeight/720);el.style.transform='scale('+s+')';el.style.left=((innerWidth-1280*s)/2)+'px';el.style.top=((innerHeight-720*s)/2)+'px'}addEventListener('resize',fit);addEventListener('orientationchange',()=>requestAnimationFrame(fit));if(window.visualViewport)window.visualViewport.addEventListener('resize',fit);fit();
 function tick(){
  const d=new Date();
  document.getElementById('clock').textContent=d.toLocaleTimeString('ro-RO',{hour:'2-digit',minute:'2-digit'});

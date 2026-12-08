@@ -35,9 +35,10 @@ public final class NativeV11Activity extends Activity {
         root=new FrameLayout(this);
         root.setBackgroundColor(0xff080e15);
         artwork=new ImageView(this);
-        artwork.setScaleType(ImageView.ScaleType.FIT_XY);
+        artwork.setScaleType(ImageView.ScaleType.FIT_CENTER);
         try(InputStream in=getAssets().open("v11_native/facade.webp")){
-            Bitmap bitmap=BitmapFactory.decodeStream(in);
+            BitmapFactory.Options opt=new BitmapFactory.Options();opt.inScaled=false;opt.inPreferredConfig=Bitmap.Config.ARGB_8888;
+            Bitmap bitmap=BitmapFactory.decodeStream(in,null,opt);
             if(bitmap==null||bitmap.getWidth()!=2048||bitmap.getHeight()!=1152)throw new IOException("Unexpected artwork dimensions");
             artwork.setImageBitmap(bitmap);
         }catch(IOException e){Toast.makeText(this,"Fațada V11 indisponibilă",Toast.LENGTH_LONG).show();finish();return;}
@@ -65,7 +66,7 @@ public final class NativeV11Activity extends Activity {
     }
     private void notice(String message){Toast.makeText(this,message,Toast.LENGTH_SHORT).show();}
     private void hot(String name,Runnable action,boolean enabled){
-        View v=new View(this);v.setContentDescription(name);v.setFocusable(enabled);v.setEnabled(enabled);
+        TextView v=new TextView(this);v.setGravity(Gravity.CENTER);v.setTextColor(0xffeff4f7);v.setTextSize(15);v.setContentDescription(name);v.setFocusable(enabled);v.setEnabled(enabled);
         if(enabled)v.setOnClickListener(x->action.run());
         controls.put(name,v);root.addView(v,new FrameLayout.LayoutParams(1,1));
     }
@@ -88,12 +89,25 @@ public final class NativeV11Activity extends Activity {
     private void place(View v,int x,int y,int w,int h){
         FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(Math.max(1,w),Math.max(1,h));lp.leftMargin=x;lp.topMargin=y;v.setLayoutParams(lp);
     }
+    private void place(View v,V11AdaptiveLayout.Box b){place(v,b.x,b.y,b.w,b.h);}
+    private V11AdaptiveLayout.Box workspace(){return V11AdaptiveLayout.workspace(root.getWidth(),root.getHeight());}
     private void layoutControls(){
         int w=root.getWidth(),h=root.getHeight();if(w==0||h==0)return;
+        V11AdaptiveLayout.Box b=workspace();place(artwork,b);place(scene,b);
         String[] names={"Undo","Redo","Salvare","Șterge","Meniu"};float[] x={.720f,.773f,.826f,.883f,.937f};float[] widths={.051f,.051f,.051f,.050f,.047f};
-        for(int i=0;i<names.length;i++)place(controls.get(names[i]),Math.round(w*x[i]),Math.round(h*.02f),Math.round(w*widths[i]),Math.round(h*.11f));
-        int a=dp(44);
-        place(controls.get("left"),0,(h-a)/2,a,a);place(controls.get("right"),w-a,(h-a)/2,a,a);place(controls.get("bottom"),(w-a)/2,h-a,a,a);
+        boolean compact=b.w<960||(b.w!=1280&&b.w*.047f<dp(32));
+        String[] glyph={"↶","↷","Salvează","Șterge","⋯"};
+        int bar=Math.min(h,dp(48)),barY=h>w&&b.y>=bar?0:b.y;
+        for(int j=0;j<names.length;j++){
+            TextView target=(TextView)controls.get(names[j]);
+            target.setText(compact?glyph[j]:"");target.setBackground(compact?glass(true):null);
+            if(compact){int left=j*w/5,right=(j+1)*w/5;place(target,left,barY,right-left,bar);}
+            else place(target,b.x+Math.round(b.w*x[j]),b.y+Math.round(b.h*.02f),Math.round(b.w*widths[j]),Math.round(b.h*.11f));
+        }
+        int size=Math.min(Math.min(w,h),dp(44));
+        place(controls.get("left"),b.x,b.y+(b.h-size)/2,size,size);
+        place(controls.get("right"),b.x+b.w-size,b.y+(b.h-size)/2,size,size);
+        place(controls.get("bottom"),(w-size)/2,h-size,size,size);
         if(panel!=null)positionPanel();
         if(diamondTray!=null)positionDiamondTray();
     }
@@ -124,11 +138,8 @@ public final class NativeV11Activity extends Activity {
         for(View v:controls.values())v.bringToFront();
     }
     private void positionPanel(){
-        int w=root.getWidth(),h=root.getHeight();int pw=Math.round(w*.25f),ph=Math.round(h*.65f),x=Math.round(w*.016f),y=Math.round(h*.15f);
-        if(edge.equals("right"))x=w-pw-x;
-        if(edge.equals("top")){pw=Math.min(dp(300),w/2);ph=Math.round(h*.80f);x=w-pw-Math.round(w*.02f);y=Math.round(h*.14f);}
-        if(edge.equals("bottom")){x=Math.round(w*.27f);pw=Math.round(w*.46f);ph=Math.round(h*.18f);y=h-ph-Math.round(h*.02f);}
-        place(panel,x,y,pw,ph);
+        int w=root.getWidth(),h=root.getHeight();if(w<=0||h<=0)return;
+        place(panel,V11AdaptiveLayout.panel(w,h,workspace(),edge,dp(240),dp(48)));
     }
     private void addRow(String label,Runnable action){
         TextView v=new TextView(this);v.setText(label);v.setTextColor(0xffeefaff);v.setTextSize(15);v.setGravity(Gravity.CENTER_VERTICAL);v.setPadding(dp(10),dp(7),dp(10),dp(7));v.setMinHeight(dp(36));
@@ -257,7 +268,7 @@ public final class NativeV11Activity extends Activity {
     private void closeDiamondTray(){if(diamondTray!=null){root.removeView(diamondTray);diamondTray=null;}}
     private void positionDiamondTray(){
         int w=root.getWidth(),h=root.getHeight();
-        place(diamondTray,Math.round(w*.27f),Math.round(h*.79f),Math.round(w*.70f),Math.round(h*.19f));
+        place(diamondTray,V11AdaptiveLayout.tray(w,h,workspace()));
     }
     // Shared Diamond-style filmstrip for every widget family.
     private LinearLayout openVariantTray(){
@@ -277,7 +288,7 @@ public final class NativeV11Activity extends Activity {
         card.addView(label,new LinearLayout.LayoutParams(-1,-2));card.setContentDescription(name);
         if(action!=null){card.setFocusable(true);card.setOnClickListener(v->action.run());}
         else {card.setAlpha(.75f);card.setContentDescription(name+" — neportat");}
-        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(145),-1);lp.rightMargin=dp(6);cards.addView(card,lp);
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(Math.max(dp(88),Math.min(dp(145),V11AdaptiveLayout.tray(root.getWidth(),root.getHeight(),workspace()).w/3)),-1);lp.rightMargin=dp(6);cards.addView(card,lp);
     }
     private void showDiamond(){
         newPanel();addRow("‹",this::showCategories);addRow("Diamond",null);
