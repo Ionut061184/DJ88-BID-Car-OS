@@ -872,7 +872,7 @@ public final class NativeV11Activity extends Activity {
         videoOverlay.setAlpha(scene.smartOpacity(videoConfig));if(r==null){stopVideo();return;}
         V11AdaptiveLayout.Box b=workspace();
         int x=b.x+Math.round(r.left),y=b.y+Math.round(r.top),w=Math.round(r.width()),h=Math.round(r.height());
-        if(w<dp(100)||h<dp(80)){stopVideo();return;}
+        if(w<1||h<1){stopVideo();return;}
         layoutSmartOverlay(videoOverlay,videoConfig,r);
     }
     private void stopVideo(){
@@ -908,7 +908,7 @@ public final class NativeV11Activity extends Activity {
         RectF r=scene.smartBounds(mapConfig);
         mapOverlay.setAlpha(scene.smartOpacity(mapConfig));if(r==null){stopMap();return;}
         V11AdaptiveLayout.Box b=workspace();int x=b.x+Math.round(r.left),y=b.y+Math.round(r.top),w=Math.round(r.width()),h=Math.round(r.height());
-        if(w<dp(160)||h<dp(120)){stopMap();return;}
+        if(w<1||h<1){stopMap();return;}
         layoutSmartOverlay(mapOverlay,mapConfig,r);
         mapOverlay.sync(instruments.position(),instruments.stationary());
     }
@@ -950,7 +950,7 @@ public final class NativeV11Activity extends Activity {
         widgetOverlay.setAlpha(scene.smartOpacity(widgetConfig));
         if(r==null||!instruments.stationary()){stopWidget();return;}
         V11AdaptiveLayout.Box b=workspace();int x=b.x+Math.round(r.left),y=b.y+Math.round(r.top),w=Math.round(r.width()),h=Math.round(r.height());
-        if(w<dp(100)||h<dp(80)){stopWidget();return;}
+        if(w<1||h<1){stopWidget();return;}
         if(layoutSmartOverlay(widgetOverlay,widgetConfig,r))widgetHost.size(activeWidgetId,w,h);
     }
     private void stopWidget(){if(widgetOverlay!=null){detachSmartOverlay(widgetOverlay);widgetOverlay=null;}widgetConfig=null;activeWidgetId=-1;}
