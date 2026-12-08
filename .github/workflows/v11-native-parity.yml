@@ -28,6 +28,8 @@ jobs:
           java -cp /tmp/v11-tests ro.dj88bid.car.V11AdaptiveLayoutTest
           javac -d /tmp/v11-tests app/src/main/java/ro/dj88bid/car/V11ContentPosition.java tests/v11-local/ro/dj88bid/car/V11ContentPositionTest.java
           java -cp /tmp/v11-tests ro.dj88bid.car.V11ContentPositionTest
+          javac -d /tmp/v11-tests app/src/main/java/ro/dj88bid/car/NativeV11VehicleState.java tests/v11-local/ro/dj88bid/car/NativeV11VehicleStateTest.java
+          java -cp /tmp/v11-tests ro.dj88bid.car.NativeV11VehicleStateTest
       - name: Install SVG rasterizer
         run: python3 -m pip install cairosvg
       - name: Extract byte-identical V11 source assets
