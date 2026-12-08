@@ -253,6 +253,7 @@ public final class NativeV11Activity extends Activity {
         addRow("Diagnostic randare",()->new android.app.AlertDialog.Builder(this).setTitle("Cadre Android").setMessage(frameMonitor==null?"Indisponibil pe această versiune Android":frameMonitor.report()).setPositiveButton("OK",null).show());
         addRow("Audio Player · alege playerul",this::choosePlayer);
         addRow("Acces media Android",this::requestMediaAccess);
+        addRow("Eveniment Notificare · "+(notificationEventEnabled()?"Activ":"Oprit"),this::configureNotificationEvent);
         addRow("Calibrare inclinometru",()->confirm("Mașina trebuie să fie staționată pe o suprafață orizontală. Setezi poziția de montaj ca zero relativ?",()->{notice(instruments.calibrateTilt()?"Zero relativ salvat":"Staționare sau senzor neconfirmat.");scene.invalidate();closePanel();}));
         addRow("Resetează calibrarea inclinometrului",()->{instruments.resetTilt();scene.invalidate();closePanel();});
         addRow("Resetează statisticile GPS",()->confirm("Resetezi statisticile acestei sesiuni?",()->{instruments.resetTrip();scene.invalidate();closePanel();}));
@@ -518,14 +519,14 @@ public final class NativeV11Activity extends Activity {
     private void showEvents(boolean group){
         newPanel();addRow("‹",this::showLayerProperties);
         addRow(group?"Activare grup la eveniment":"Show the widget when",null);
-        for(int i=0;i<EVENTS.length;i++){final String key=EVENTS[i];boolean supported=key.equals("none")||key.equals("day")||key.equals("night")||key.equals("move")||key.equals("stop")||key.equals("song")||key.equals("weather");
-            addRow(EVENT_LABELS[i]+(supported?"":" · semnal indisponibil"),supported?()->{if(group)scene.setGroupEvent(key);else scene.setLayerString("show",key);showLayerProperties();}:null);}
+        for(int i=0;i<EVENTS.length;i++){final String key=EVENTS[i];boolean supported=key.equals("none")||key.equals("day")||key.equals("night")||key.equals("move")||key.equals("stop")||key.equals("song")||key.equals("weather")||key.equals("notification");
+            addRow(EVENT_LABELS[i]+(key.equals("notification")&&(!notificationEventEnabled()||!V11MediaAccessService.eventAvailable())?" · necesită activare":supported?"":" · semnal indisponibil"),supported?()->{if(group)scene.setGroupEvent(key);else scene.setLayerString("show",key);if(key.equals("notification")&&!notificationEventEnabled())configureNotificationEvent();else showLayerProperties();}:null);}
     }
     private void showActions(){
         newPanel();addRow("Choose what to launch when you click on the widget",null);
         for(String action:new String[]{"Empty","Screensaver","Battery statistics","Player used","Your application","Shortcut"}){
             if(action.equals("Your application"))addRow(action,()->showInstalled(false,true));
-            else if(action.equals("Shortcut"))addRow(action+" · încă neportat",null);
+            else if(action.equals("Shortcut"))addRow(action,this::showShortcutApps);
             else addRow(action,()->{scene.assignAction(action,"","");showLayerProperties();});
         }
         addRow("Replace an element in the widget",()->chooseLayerType(true));
@@ -591,6 +592,41 @@ public final class NativeV11Activity extends Activity {
         android.app.AlertDialog dialog=new android.app.AlertDialog.Builder(this).setTitle("Adresă URL / video YouTube").setMessage("Redare externă, numai în staționare.").setView(input).setNegativeButton("Cancel",null).setPositiveButton("Aplică",null).create();
         dialog.setOnShowListener(v->dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(b->{String id=youtubeId(input.getText().toString());if(id.isEmpty()){input.setError("Link YouTube invalid.");return;}scene.assignSmart("youtube","YouTube",id,existing);dialog.dismiss();closePanel();}));dialog.show();
     }
+    private boolean notificationEventEnabled(){return getPreferences(MODE_PRIVATE).getBoolean("notificationEventEnabled",false);}
+    private void configureNotificationEvent(){
+        if(notificationEventEnabled()){
+            new android.app.AlertDialog.Builder(this).setTitle("Eveniment Notificare").setMessage("Semnal activ numai când editorul este în prim-plan și Android a acordat acces. Nu sunt citite, identificate ori stocate notificările.").setNegativeButton("Închide",null).setNeutralButton("Permisiune Android",(d,i)->openSettings(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)).setPositiveButton("Dezactivează",(d,i)->{getPreferences(MODE_PRIVATE).edit().putBoolean("notificationEventEnabled",false).apply();V11MediaAccessService.eventEnabled(false);}).show();
+        }else new android.app.AlertDialog.Builder(this).setTitle("Activezi evenimentul Notificare?").setMessage("Opțional: editorul folosește doar momentul sosirii unei notificări, timp de 3 secunde, în prim-plan. Nu citește textul, expeditorul sau aplicația și nu păstrează istoric. Android cere permisiune explicită.").setNegativeButton("Cancel",null).setPositiveButton("Activează",(d,i)->{getPreferences(MODE_PRIVATE).edit().putBoolean("notificationEventEnabled",true).apply();V11MediaAccessService.eventEnabled(true);if(!V11MediaAccessService.eventAvailable())openSettings(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS);}).show();
+    }
+    private android.content.pm.LauncherApps shortcutHost(){
+        if(android.os.Build.VERSION.SDK_INT<25)return null;
+        try{android.content.pm.LauncherApps host=(android.content.pm.LauncherApps)getSystemService(LAUNCHER_APPS_SERVICE);return host!=null&&host.hasShortcutHostPermission()?host:null;}catch(RuntimeException e){return null;}
+    }
+    private void showShortcutApps(){
+        newPanel();addRow("‹ Înapoi",this::showActions);addRow("Shortcut · aplicații",null);
+        if(shortcutHost()==null){addRow("Android nu acordă acces la scurtăturile launcherului. Nu schimbăm automat aplicația Home.",null);addRow("Setări aplicație Home",()->openSettings(android.provider.Settings.ACTION_HOME_SETTINGS));return;}
+        java.util.HashSet<String> seen=new java.util.HashSet<>();
+        for(android.content.pm.ResolveInfo info:installedApps()){
+            String pkg=info.activityInfo.packageName;
+            if(seen.add(pkg))addRow(info.loadLabel(getPackageManager()).toString(),()->showAppShortcuts(pkg));
+        }
+    }
+    private void showAppShortcuts(String pkg){
+        newPanel();addRow("‹ Înapoi",this::showShortcutApps);
+        if(android.os.Build.VERSION.SDK_INT<25)return;
+        android.content.pm.LauncherApps host=shortcutHost();if(host==null){notice("Acces Shortcut indisponibil");return;}
+        try{
+            android.content.pm.LauncherApps.ShortcutQuery query=new android.content.pm.LauncherApps.ShortcutQuery().setPackage(pkg).setQueryFlags(android.content.pm.LauncherApps.ShortcutQuery.FLAG_MATCH_DYNAMIC|android.content.pm.LauncherApps.ShortcutQuery.FLAG_MATCH_MANIFEST|android.content.pm.LauncherApps.ShortcutQuery.FLAG_MATCH_PINNED);
+            java.util.List<android.content.pm.ShortcutInfo> list=host.getShortcuts(query,android.os.Process.myUserHandle());
+            int count=0;if(list!=null)for(android.content.pm.ShortcutInfo info:list){if(!info.isEnabled())continue;count++;String label=String.valueOf(info.getShortLabel()),id=info.getId();addRow(label,()->{scene.assignAction("Shortcut",pkg+"\n"+id,label);showLayerProperties();});}
+            if(count==0)addRow("Aplicația nu publică scurtături accesibile.",null);
+        }catch(RuntimeException e){addRow("Scurtături indisponibile pe acest dispozitiv.",null);}
+    }
+    private void launchShortcut(String target){
+        if(android.os.Build.VERSION.SDK_INT<25){notice("Shortcut necesită Android 7.1 sau mai nou.");return;}
+        int sep=target.indexOf('\n');if(sep<=0||sep==target.length()-1){notice("Scurtătură neconfigurată.");return;}
+        confirm("Deschizi scurtătura în staționare?",()->{if(!instruments.stationary()){notice("Staționare GPS neconfirmată.");return;}android.content.pm.LauncherApps host=shortcutHost();if(host==null){notice("Acces Shortcut indisponibil.");return;}try{host.startShortcut(target.substring(0,sep),target.substring(sep+1),null,null,android.os.Process.myUserHandle());}catch(RuntimeException e){notice("Scurtătura nu mai este disponibilă.");}});
+    }
     private void runNativeAction(JSONObject action){
         final String kind=action.optString("kind"),type=action.optString("action","Empty"),target=action.optString("target");
         if(kind.equals("localVideo")){openLocalVideo(action);return;}
@@ -615,6 +651,7 @@ public final class NativeV11Activity extends Activity {
             if(!instruments.command(command,action.optDouble("fraction",0)))notice("Comandă media indisponibilă.");
             scene.invalidate();return;
         }
+        if(type.equals("Shortcut")){launchShortcut(target);return;}
         if(type.equals("Player used")){
             String pkg=instruments.activePlayer();if(pkg.isEmpty()){notice("Player indisponibil");return;}
             confirm("Deschizi playerul extern în staționare?",()->{if(!instruments.stationary()){notice("Staționare GPS neconfirmată.");return;}try{android.content.Intent intent=getPackageManager().getLaunchIntentForPackage(pkg);if(intent!=null)startActivity(intent);else notice("Playerul nu poate fi deschis.");}catch(RuntimeException ex){notice("Playerul nu poate fi deschis.");}});return;
@@ -655,8 +692,8 @@ public final class NativeV11Activity extends Activity {
         super.onRequestPermissionsResult(code,permissions,results);
         if(code==7011){if(gps!=null)gps.start();if(gnss!=null)gnss.start();if(weatherEnabled&&weather!=null)weather.start();}
     }
-    @Override protected void onResume(){super.onResume();if(android.os.Build.VERSION.SDK_INT>=24){if(frameMonitor==null)frameMonitor=new NativeV11FrameMonitor(getWindow(),getWindowManager().getDefaultDisplay().getRefreshRate());frameMonitor.start();}if(scene!=null)scene.animationsActive(true);ticks.removeCallbacks(tick);ticks.post(tick);if(widgetHost!=null)widgetHost.start();if(orientation!=null)orientation.start();if(gps!=null)gps.start();if(gnss!=null)gnss.start();if(weatherEnabled&&weather!=null)weather.start();}
-    @Override protected void onPause(){stopVideo();stopMap();stopWidget();if(widgetHost!=null)widgetHost.stop();if(orientation!=null)orientation.stop();if(frameMonitor!=null)frameMonitor.stop();if(scene!=null)scene.animationsActive(false);ticks.removeCallbacks(tick);if(gps!=null)gps.stop();if(gnss!=null)gnss.stop();if(weather!=null)weather.stop();if(instruments!=null){instruments.clearWeather();instruments.suspend();}super.onPause();}
+    @Override protected void onResume(){super.onResume();V11MediaAccessService.eventEnabled(notificationEventEnabled());if(android.os.Build.VERSION.SDK_INT>=24){if(frameMonitor==null)frameMonitor=new NativeV11FrameMonitor(getWindow(),getWindowManager().getDefaultDisplay().getRefreshRate());frameMonitor.start();}if(scene!=null)scene.animationsActive(true);ticks.removeCallbacks(tick);ticks.post(tick);if(widgetHost!=null)widgetHost.start();if(orientation!=null)orientation.start();if(gps!=null)gps.start();if(gnss!=null)gnss.start();if(weatherEnabled&&weather!=null)weather.start();}
+    @Override protected void onPause(){V11MediaAccessService.eventEnabled(false);stopVideo();stopMap();stopWidget();if(widgetHost!=null)widgetHost.stop();if(orientation!=null)orientation.stop();if(frameMonitor!=null)frameMonitor.stop();if(scene!=null)scene.animationsActive(false);ticks.removeCallbacks(tick);if(gps!=null)gps.stop();if(gnss!=null)gnss.stop();if(weather!=null)weather.stop();if(instruments!=null){instruments.clearWeather();instruments.suspend();}super.onPause();}
 
     private String themeName(int n){return "Theme "+new String[]{"One","Two","Three"}[Math.max(1,Math.min(3,n))-1];}
     private void showThemes(){
