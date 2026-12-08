@@ -44,7 +44,7 @@ public final class NativeV11Activity extends Activity {
     private int diamondIntent=0;
     private JSONObject importShapeDraft;
     private boolean importShapeCreate;
-    private static final int PICK_SHAPE=7110,PICK_LAYER=7111,PICK_VIDEO=7112;
+    private static final int PICK_SHAPE=7110,PICK_LAYER=7111,PICK_VIDEO=7112,PICK_WALL=7113,EXPORT_JSON=7130,IMPORT_JSON=7131,EXPORT_ZIP=7132,IMPORT_ZIP=7133;
     private boolean videoReplace;
     private JSONObject videoConfig;
     private NativeV11LocalVideo videoOverlay;
@@ -254,7 +254,8 @@ public final class NativeV11Activity extends Activity {
         addRow("Pagini",()->{closePanel();edge="bottom";showPages();refreshArrows();});
         addRow("Adaugă pagină",()->{scene.addPage();closePanel();});
         addRow("Salvare / Reset / Recover",this::showSave);
-        addRow("Export JSON",null);addRow("Import JSON",null);
+        addRow("Export JSON",()->pickTheme(EXPORT_JSON));addRow("Import JSON",()->pickTheme(IMPORT_JSON));
+        addRow("Export pachet temă + imagini",()->pickTheme(EXPORT_ZIP));addRow("Import pachet temă + imagini",()->pickTheme(IMPORT_ZIP));
         addRow("Previzualizare",()->{scene.togglePreview();closePanel();});
         addRow("Recuperează tema anterioară",()->confirm("Recuperezi tema anterioară în editor?",()->{scene.recover();closePanel();}));
         addRow("Deschidere curată",()->confirm("Creezi o temă goală? Tema salvată nu se șterge.",()->{scene.reset();closePanel();}));
@@ -271,6 +272,7 @@ public final class NativeV11Activity extends Activity {
         newPanel();addRow("Salvare",()->{notice(scene.save()?"Tema a fost salvată local.":"Salvare nereușită");closePanel();});
         addRow("Reset",()->confirm("Creezi o temă goală?",()->{scene.reset();closePanel();}));
         addRow("Recover",()->confirm("Recuperezi tema anterioară?",()->{scene.recover();closePanel();}));
+        addRow("Export JSON",()->pickTheme(EXPORT_JSON));addRow("Import JSON",()->pickTheme(IMPORT_JSON));addRow("Export pachet + imagini",()->pickTheme(EXPORT_ZIP));addRow("Import pachet + imagini",()->pickTheme(IMPORT_ZIP));
     }
     private void showPages(){
         newPanel();for(int i=0;i<scene.pageCount();i++){final int index=i;addRow(scene.pageName(i),()->{scene.goPage(index);closePanel();});}
@@ -457,7 +459,7 @@ public final class NativeV11Activity extends Activity {
     }
     private void showWallpaperChoices(){
         newPanel();addRow("‹",this::showWallpapers);
-        addRow("Gallery — import încă neportat",null);
+        addRow("Gallery · imagine originală",()->pickImage(PICK_WALL));
         for(String name:new String[]{"bg_theme_2.jpg","bg_applications.jpg","bg_theme_2_ver.jpg","bg_theme_1.jpg","bg_theme_3.jpg","ruby"})addPreviewRow(name,"wallpapers/"+name,()->{scene.selectWallpaper("wallpapers/"+name);closePanel();});
         for(String name:new String[]{"wall1_0","wall1_1","wall1_2","wall1_3","wall2_0","wall2_1","wall2_2","wall3_0","wall3_1","wall3_2"})addPreviewRow(name,"CLP11/"+name,()->{scene.selectWallpaper("CLP11/"+name);closePanel();});
         addRow("Color",()->{scene.selectWallpaper("solid");showColorSliders("wall","Color Wallpaper");});
@@ -711,14 +713,16 @@ public final class NativeV11Activity extends Activity {
     @Override protected void onActivityResult(int request,int result,android.content.Intent data){
         super.onActivityResult(request,result,data);
         if(widgetHost!=null&&widgetHost.result(request,result,data))return;
+        if(request>=EXPORT_JSON&&request<=IMPORT_ZIP){if(result==RESULT_OK&&data!=null&&data.getData()!=null)themeFile(request,data.getData());return;}
         if(request==PICK_VIDEO){if(result==RESULT_OK&&data!=null&&data.getData()!=null&&"content".equals(data.getData().getScheme())){
             try{android.net.Uri uri=data.getData();getContentResolver().takePersistableUriPermission(uri,android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION);scene.assignSmart("localVideo","Video local",uri.toString(),videoReplace);closePanel();}
             catch(RuntimeException ex){notice("Accesul persistent la video nu este disponibil.");}}return;}
-        if(request!=PICK_LAYER&&request!=PICK_SHAPE)return;
+        if(request!=PICK_LAYER&&request!=PICK_SHAPE&&request!=PICK_WALL)return;
         if(result!=RESULT_OK||data==null||data.getData()==null){importShapeDraft=null;return;}
         try{
             String key=scene.imageStore().importImage(data.getData());
-            if(request==PICK_SHAPE&&importShapeDraft!=null){JSONObject draft=importShapeDraft;importShapeDraft=null;shapePut(draft,"imageKey",key);shapePut(draft,"fill","image");shapePut(draft,"fit","contain");showShapeEditor(importShapeCreate,draft);}
+            if(request==PICK_WALL){scene.selectWallpaper("import:"+key);closePanel();}
+            else if(request==PICK_SHAPE&&importShapeDraft!=null){JSONObject draft=importShapeDraft;importShapeDraft=null;shapePut(draft,"imageKey",key);shapePut(draft,"fill","image");shapePut(draft,"fit","contain");showShapeEditor(importShapeCreate,draft);}
             else if(request==PICK_LAYER&&scene.hasSelection()){scene.assignLayerImage(key);showLayerProperties();}
         }catch(Exception ex){notice("Import nereușit: "+ex.getMessage());importShapeDraft=null;}
     }
@@ -912,5 +916,35 @@ public final class NativeV11Activity extends Activity {
         manager.getMemoryInfo(info);
         String status=info.totalMem>0?String.format(java.util.Locale.ROOT,"RAM disponibilă: %.0f MiB / %.0f MiB\nMemorie redusă: %s",info.availMem/1048576.0,info.totalMem/1048576.0,info.lowMemory?"Da":"Nu"):"RAM indisponibilă";
         new android.app.AlertDialog.Builder(this).setTitle("Stare RAM · doar informare").setMessage(status).setPositiveButton("OK",null).show();
+    }
+
+    private void pickTheme(int code){
+        boolean export=code==EXPORT_JSON||code==EXPORT_ZIP,zip=code==EXPORT_ZIP||code==IMPORT_ZIP;
+        try{
+            android.content.Intent intent=new android.content.Intent(export?android.content.Intent.ACTION_CREATE_DOCUMENT:android.content.Intent.ACTION_OPEN_DOCUMENT).addCategory(android.content.Intent.CATEGORY_OPENABLE).setType(zip?"application/zip":"application/json");
+            if(export)intent.putExtra(android.content.Intent.EXTRA_TITLE,zip?"DJ88-theme.zip":"DJ88-theme.json");
+            startActivityForResult(intent,code);
+        }catch(RuntimeException ex){notice("Selector temă indisponibil.");}
+    }
+    private void themeFile(int code,android.net.Uri uri){
+        if(!"content".equals(uri.getScheme())){notice("Document indisponibil.");return;}
+        boolean export=code==EXPORT_JSON||code==EXPORT_ZIP,zip=code==EXPORT_ZIP||code==IMPORT_ZIP;
+        try{
+            if(export){
+                String raw=scene.exportTheme();
+                try(OutputStream out=getContentResolver().openOutputStream(uri,"wt")){
+                    if(out==null)throw new IOException("Document indisponibil");
+                    if(zip)NativeV11ThemePackage.exportZip(out,raw,scene.imageStore());else NativeV11ThemePackage.exportJson(out,raw);
+                }
+                notice(zip?"Pachet exportat.":"JSON exportat, fără fișiere imagine.");closePanel();
+            }else{
+                JSONObject candidate;
+                try(InputStream in=getContentResolver().openInputStream(uri)){
+                    if(in==null)throw new IOException("Document indisponibil");
+                    candidate=zip?NativeV11ThemePackage.importZip(in,scene.imageStore()):NativeV11ThemePackage.importJson(in,scene.imageStore());
+                }
+                confirm("Încarci tema în editor? Salvarea anterioară rămâne intactă. Widgeturile Android și video locale trebuie reasociate.",()->{if(scene.importTheme(candidate)){notice("Temă importată. Salvează când este verificată.");closePanel();}else notice("Temă invalidă.");});
+            }
+        }catch(Exception ex){notice("Transfer temă nereușit: "+ex.getMessage());}
     }
 }

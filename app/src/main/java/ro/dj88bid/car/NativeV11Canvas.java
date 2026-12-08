@@ -39,7 +39,7 @@ public final class NativeV11Canvas extends View {
     private int pageIndex(){return state.optInt("page",0);}
     private JSONObject current(){return pages().optJSONObject(pageIndex());}
     private JSONArray boxes(){return current().optJSONArray("boxes");}
-    private static boolean valid(JSONObject j){
+    static boolean valid(JSONObject j){
         if(j==null||j.optInt("version")!=1)return false;
         JSONArray pages=j.optJSONArray("pages");int idx=j.optInt("page",-1);
         if(pages==null||pages.length()<1||pages.length()>30||idx<0||idx>=pages.length())return false;
@@ -66,6 +66,8 @@ public final class NativeV11Canvas extends View {
     private void deselect(){selected=null;layerIndex=0;changed();}
     public int theme(){return Math.max(1,Math.min(3,state.optInt("theme",2)));}
     public void setTheme(int theme){if(theme<1||theme>3||theme==theme())return;snapshot();set(state,"theme",theme);changed();}
+    String exportTheme(){if(!valid(state))throw new IllegalStateException("Temă invalidă");return state.toString();}
+    boolean importTheme(JSONObject candidate){if(!valid(candidate))return false;snapshot();state=candidate;preview=false;deselect();return true;}
     public void loadSaved(){JSONObject j=parse(prefs.getString("saved",""));if(valid(j))state=j;deselect();}
     public boolean save(){if(!valid(state))return false;String old=prefs.getString("saved",null),next=state.toString();if(next.equals(old))return true;SharedPreferences.Editor e=prefs.edit();if(valid(parse(old)))e.putString("previous",old);return e.putString("saved",next).commit();}
     public void recover(){JSONObject j=parse(prefs.getString("previous",prefs.getString("saved","")));if(valid(j)){snapshot();state=j;deselect();}}
@@ -248,7 +250,7 @@ public final class NativeV11Canvas extends View {
         if(!key.equals("official")){
             p.setStyle(Paint.Style.FILL);p.setColor(Color.BLACK);canvas.drawRect(full,p);
             boolean animated=key.startsWith("CLP11/")&&animations.draw(canvas,full,key.substring(6),"cover");
-            Bitmap bmp=animated?null:art.original(key,false);
+            Bitmap bmp=animated?null:key.startsWith("import:")?images.load(key.substring(7)):art.original(key,false);
             if(bmp!=null){RectF dst=NativeV11Images.fit(full,bmp.getWidth(),bmp.getHeight(),"cover");p.setColor(Color.WHITE);p.setFilterBitmap(true);canvas.drawBitmap(bmp,null,dst,p);
                 if(!key.equals("CLP11/livefrog")&&!key.equals("CLP11/livesnow")&&!key.equals("solid")&&!key.equals("black"))backdrop.set(bmp,dst,tint);
             }
