@@ -1,6 +1,6 @@
 package ro.dj88bid.car;
 
-/** A single undistorted 16:9 design space; surrounding UI may use the full window. */
+/** Full viewport geometry, matching the approved V11 HTML stage and percentage hit targets. */
 public final class V11AdaptiveLayout {
     public static final int DESIGN_W=1280, DESIGN_H=720;
     public static final class Box {
@@ -9,10 +9,14 @@ public final class V11AdaptiveLayout {
     }
     public static Box workspace(int w,int h){
         if(w<=0||h<=0)return new Box(0,0,0,0);
-        double scale=Math.min(w/(double)DESIGN_W,h/(double)DESIGN_H);
-        int bw=Math.min(w,Math.max(1,(int)Math.round(DESIGN_W*scale)));
-        int bh=Math.min(h,Math.max(1,(int)Math.round(DESIGN_H*scale)));
-        return new Box((w-bw)/2,(h-bh)/2,bw,bh);
+        return new Box(0,0,w,h);
+    }
+    private static final float[] HOT_X={.720f,.773f,.826f,.883f,.937f};
+    private static final float[] HOT_W={.051f,.051f,.051f,.050f,.047f};
+    public static Box toolbarTarget(Box board,int i){
+        int left=board.x+Math.round(board.w*HOT_X[i]);
+        int right=board.x+Math.round(board.w*(HOT_X[i]+HOT_W[i]));
+        return new Box(left,board.y+Math.round(board.h*.02f),Math.max(1,right-left),Math.max(1,Math.round(board.h*.11f)));
     }
     public static Box tray(int w,int h,Box board){
         if(w<=0||h<=0)return new Box(0,0,0,0);
