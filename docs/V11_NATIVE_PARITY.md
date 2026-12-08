@@ -31,3 +31,6 @@ Listă Android reală cu pictograme/căutare, asociere componentă lansabilă, S
 
 ## Etapa 8A + 8B — transfer cumulativ
 Patru module Java pure și trei adaptoare Android candidate, plus cele două suite JVM. Testate local din sursele originale: 23 + 33 = 56 PASS. Integrarea în editor, înregistrarea serviciului media și compilarea Android sunt restante. Workflow V11 exclusiv manual; fiecare lot se salvează printr-un singur commit. Fără declanșare push. Creator: Baicher Ionuț Daniel.
+
+## Lot 9A — carusel inferior comun (cerință creator)
+Toate cele 10 categorii și toate tipurile V11 apar în caruselul inferior, cu aceleași carduri, dimensiuni, scroll și comportament ca Diamond. Catalogul lateral rămâne pentru categorii; selecția ultimei categorii se păstrează în sesiune. Miniaturile V11 sunt reutilizate unde există; pentru variante fără miniatură originală se arată un renderer nativ disponibil sau o etichetă explicită. Widgeturile încă neportate rămân neactive. Tema grafică 2, ca în etapa 7, până la selectorul complet. Fără compilare automată. Paritatea vizuală și funcționarea pe dispozitiv nu sunt validate.

@@ -135,27 +135,52 @@ public final class NativeV11Activity extends Activity {
         if(action!=null){v.setBackground(glass(true));v.setFocusable(true);v.setOnClickListener(x->action.run());}
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=dp(5);rows.addView(v,lp);
     }
+    private String lastWidgetCategory="";
     private void showCategories(){
-        newPanel();Iterator<String> it=catalog.keys();while(it.hasNext()){String k=it.next();addRow(k,()->showTypes(k));}
-        addRow("Diamond",()->{diamondGroup="Principale";showDiamond();});
-        addRow("＋ Smart Container",()->showSmartConfig(false));
+        if(catalog.has(lastWidgetCategory)){showTypes(lastWidgetCategory);return;}
+        Iterator<String> keys=catalog.keys();if(keys.hasNext())showTypes(keys.next());
     }
     private void showTypes(String key){
-        newPanel();addRow("‹ Înapoi",this::showCategories);addRow(key,null);
+        lastWidgetCategory=key;
+        newPanel();
+        addRow("Categorii widgeturi",null);
+        Iterator<String> categories=catalog.keys();
+        while(categories.hasNext()){
+            String category=categories.next();
+            addRow((category.equals(key)?"✓ ":"")+category,()->showTypes(category));
+        }
+        addRow("Diamond",()->{diamondGroup="Principale";showDiamond();});
+        addRow("＋ Smart Container",()->showSmartConfig(false));
         JSONArray array=catalog.optJSONArray(key);if(array==null)return;
+        LinearLayout cards=openVariantTray();
         for(int i=0;i<array.length();i++){
             JSONObject item=array.optJSONObject(i);if(item==null)continue;
             String id=item.optString("id"),label=item.optString("name");
             JSONArray counts=item.optJSONArray("counts");
+            // Match V11: at least one entry, even for types with zero declared variants.
             int count=Math.max(1,counts==null?1:counts.optInt(1,1));
             for(int j=0;j<count;j++){
                 final int variant=j;
                 boolean supported=id.equals("text")||NativeV11Instruments.supports(id);
-                addPreviewRow(label+(count>1?" "+j:""),"previews/"+id+":"+j,supported?()->{scene.add(id,variant);closePanel();}:null);
+                Bitmap preview=art.original("previews/"+id+":"+variant,true);
+                View image;
+                if(preview!=null){
+                    ImageView iv=new ImageView(this);
+                    iv.setImageBitmap(preview);iv.setScaleType(ImageView.ScaleType.FIT_CENTER);image=iv;
+                }else if(NativeV11Instruments.supports(id)){
+                    image=new View(this){@Override protected void onDraw(Canvas canvas){
+                        instruments.draw(canvas,new RectF(0,0,getWidth(),getHeight()),id,2,variant,0xffeee5db);
+                    }};
+                }else{
+                    TextView fallback=new TextView(this);fallback.setGravity(Gravity.CENTER);fallback.setTextColor(0xffaeb9c4);fallback.setTextSize(11);
+                    fallback.setText(id.equals("text")?"DJ88 BID":"Previzualizare indisponibilă");image=fallback;
+                }
+                addVariantCard(cards,label+(count>1?" "+variant:""),image,supported?()->{scene.add(id,variant);closePanel();}:null);
             }
         }
-        addRow("Widgeturile neportate rămân doar în inventar.",null);
+        bringEditorControlsForward();
     }
+
     private void showMainMenu(){
         newPanel();
         addRow("↩ Înapoi la interfața navigației",this::returnToNavigation);
@@ -221,35 +246,45 @@ public final class NativeV11Activity extends Activity {
         int w=root.getWidth(),h=root.getHeight();
         place(diamondTray,Math.round(w*.27f),Math.round(h*.79f),Math.round(w*.70f),Math.round(h*.19f));
     }
+    // Shared Diamond-style filmstrip for every widget family.
+    private LinearLayout openVariantTray(){
+        closeDiamondTray();
+        diamondTray=new FrameLayout(this);diamondTray.setBackground(glass(false));diamondTray.setClickable(true);
+        HorizontalScrollView scroll=new HorizontalScrollView(this);scroll.setFillViewport(false);scroll.setHorizontalScrollBarEnabled(false);
+        LinearLayout cards=new LinearLayout(this);cards.setOrientation(LinearLayout.HORIZONTAL);cards.setPadding(dp(6),dp(4),dp(6),dp(4));
+        scroll.addView(cards,new FrameLayout.LayoutParams(-2,-1));
+        diamondTray.addView(scroll,new FrameLayout.LayoutParams(-1,-1));root.addView(diamondTray);positionDiamondTray();
+        return cards;
+    }
+    private void bringEditorControlsForward(){for(View v:controls.values())v.bringToFront();}
+    private void addVariantCard(LinearLayout cards,String name,View image,Runnable action){
+        LinearLayout card=new LinearLayout(this);card.setOrientation(LinearLayout.VERTICAL);card.setGravity(Gravity.CENTER);card.setBackground(glass(true));card.setPadding(dp(5),dp(3),dp(5),dp(3));
+        card.addView(image,new LinearLayout.LayoutParams(-1,0,1f));
+        TextView label=new TextView(this);label.setText(name+(action==null?" · neportat":""));label.setTextSize(12);label.setTextColor(0xffeee5db);label.setGravity(Gravity.CENTER);
+        card.addView(label,new LinearLayout.LayoutParams(-1,-2));card.setContentDescription(name);
+        if(action!=null){card.setFocusable(true);card.setOnClickListener(v->action.run());}
+        else {card.setAlpha(.75f);card.setContentDescription(name+" — neportat");}
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(145),-1);lp.rightMargin=dp(6);cards.addView(card,lp);
+    }
     private void showDiamond(){
         newPanel();addRow("‹",this::showCategories);addRow("Diamond",null);
         LinkedHashSet<String> groups=new LinkedHashSet<>();groups.add("Toate");
         Iterator<String> keys=diamondModels.keys();
         while(keys.hasNext()){JSONObject m=diamondModels.optJSONObject(keys.next());groups.add(m.optString("group"));}
         for(String g:groups)addRow((diamondGroup.equals(g)?"✓ ":"")+g,()->{diamondGroup=g;showDiamond();});
-        diamondTray=new FrameLayout(this);diamondTray.setBackground(glass(false));diamondTray.setClickable(true);
-        HorizontalScrollView scroll=new HorizontalScrollView(this);scroll.setFillViewport(false);scroll.setHorizontalScrollBarEnabled(false);
-        LinearLayout cards=new LinearLayout(this);cards.setOrientation(LinearLayout.HORIZONTAL);cards.setPadding(dp(6),dp(4),dp(6),dp(4));
-        scroll.addView(cards,new FrameLayout.LayoutParams(-2,-1));
-        diamondTray.addView(scroll,new FrameLayout.LayoutParams(-1,-1));root.addView(diamondTray);positionDiamondTray();
+        LinearLayout cards=openVariantTray();
         Iterator<String> it=diamondModels.keys();
         while(it.hasNext()){
             String key=it.next();JSONObject m=diamondModels.optJSONObject(key);
             if(!diamondGroup.equals("Toate")&&!diamondGroup.equals(m.optString("group")))continue;
             String name=m.optString("name");float ratio=(float)(m.optDouble("w",1)/m.optDouble("h",1));
-            LinearLayout card=new LinearLayout(this);card.setOrientation(LinearLayout.VERTICAL);card.setGravity(Gravity.CENTER);card.setBackground(glass(true));card.setPadding(dp(5),dp(3),dp(5),dp(3));
             View image=new View(this){@Override protected void onDraw(Canvas c){
                 float w=getWidth(),h=getHeight(),dw=Math.min(w,h*ratio),dh=dw/ratio;
                 art.draw(c,new RectF((w-dw)/2,(h-dh)/2,(w+dw)/2,(h+dh)/2),key,72,100,true);
             }};
-            card.addView(image,new LinearLayout.LayoutParams(-1,0,1f));
-            TextView label=new TextView(this);label.setText(name);label.setTextSize(12);label.setTextColor(0xffeee5db);label.setGravity(Gravity.CENTER);
-            card.addView(label,new LinearLayout.LayoutParams(-1,-2));
-            card.setContentDescription("Diamond "+name);card.setFocusable(true);
-            card.setOnClickListener(v->{scene.addDiamond(key,ratio);closePanel();});
-            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(145),-1);lp.rightMargin=dp(6);cards.addView(card,lp);
+            addVariantCard(cards,name,image,()->{scene.addDiamond(key,ratio);closePanel();});
         }
-        for(View v:controls.values())v.bringToFront();
+        bringEditorControlsForward();
     }
     private void showDiamondProperties(){
         newPanel();addRow("Diamond",null);
