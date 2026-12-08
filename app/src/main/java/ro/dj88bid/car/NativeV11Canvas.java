@@ -236,6 +236,7 @@ public final class NativeV11Canvas extends View {
         if(event.equals("day"))return mode==android.content.res.Configuration.UI_MODE_NIGHT_NO;
         if(event.equals("move"))return instruments.moving();
         if(event.equals("stop"))return instruments.stationary();
+        if(event.equals("song"))return instruments.songChanged();
         // Never assume a vehicle is stationary when no verified sensor is connected.
         return false;
     }
@@ -255,7 +256,14 @@ public final class NativeV11Canvas extends View {
     private void runAt(float x,float y){
         for(int i=boxes().length()-1;i>=0;i--){JSONObject b=boxes().optJSONObject(i);RectF r=rect(b);if(!r.contains(x,y))continue;
             JSONObject smart=b.optJSONObject("smart");if(smart!=null){actions.run(smart);return;}
-            JSONArray layers=activeLayers(b);for(int j=layers.length()-1;j>=0;j--){JSONObject l=layers.optJSONObject(j);if(l!=null&&eventMatches(l.optString("show","none"))&&layerRect(r,l).contains(x,y)&&!l.optString("action","Empty").equals("Empty")){actions.run(l);return;}}
+            JSONArray layers=activeLayers(b);for(int j=layers.length()-1;j>=0;j--){
+                JSONObject l=layers.optJSONObject(j);if(l==null||!eventMatches(l.optString("show","none")))continue;
+                RectF hit=layerRect(r,l);if(!hit.contains(x,y))continue;
+                if(!l.optString("action","Empty").equals("Empty")){actions.run(l);return;}
+                String id=l.optString("kind");if(NativeV11Instruments.clickable(id)){
+                    JSONObject request=new JSONObject();set(request,"action","V11Widget");set(request,"kind",id);set(request,"fraction",Math.max(0,Math.min(1,(x-hit.left)/Math.max(1,hit.width()))));actions.run(request);return;
+                }
+            }
         }
     }
 }

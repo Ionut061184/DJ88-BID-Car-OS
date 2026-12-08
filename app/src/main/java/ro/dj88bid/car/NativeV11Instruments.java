@@ -12,12 +12,39 @@ final class NativeV11Instruments {
  private final Context ctx;
  private JSONObject index,layouts,gauges;
  private Location fix;
+ private final V11AndroidMedia media;
+ private final V11AndroidSystem system;
+ private final V11TripMetrics trip=new V11TripMetrics();
+ private V11MediaSnapshot playback=V11MediaSnapshot.unavailable(false);
+ private V11SystemSnapshot sys;
+ private Bitmap cover;
+ private String lastTrack="";
+ private long songEventUntil;
  private long stableSince=-1;
  private final Paint p=new Paint(3);
  private final LruCache<String,Bitmap> cache=new LruCache<String,Bitmap>(20*1024*1024){protected int sizeOf(String k,Bitmap b){return b.getByteCount();}};
- NativeV11Instruments(Context c){ctx=c;index=read("instrument-index.json");layouts=read("instrument-layouts.json");gauges=read("instrument-gauge.json");}
- static boolean supports(String k){return Arrays.asList("d_analog_clock","d_clock","d_data","s_analog_speed","s_speed","speedometer","speed_fon","n_altitude","n_compass").contains(k);}
- void setFix(Location l){fix=l;if(l==null||l.getSpeed()>.3f)stableSince=-1;else if(stableSince<0)stableSince=android.os.SystemClock.elapsedRealtime();}
+ NativeV11Instruments(Context c){ctx=c;media=new V11AndroidMedia(c);system=new V11AndroidSystem(c);sys=new V11SystemSnapshot(null,null,-1,-1,-1,-1,-1);index=read("instrument-index.json");layouts=read("instrument-layouts.json");gauges=read("instrument-gauge.json");}
+ private static final Set<String> SUPPORTED=new HashSet<>(Arrays.asList("d_analog_clock","d_clock","d_data","s_analog_speed","s_speed","speedometer","speed_fon","n_altitude","n_compass",
+ "p_prew","p_play","p_next","p_album","p_album_tv","p_song_tv","p_progress","p_time_start_tv","p_vol_min","p_vol_max","p_player",
+ "c_average_speed","c_odometr","c_speed_max","c_time_all","c_time_stop","c_time_work","a_bluetooth","a_wi_fi","a_battery","a_light"));
+ static boolean supports(String k){return SUPPORTED.contains(k);}
+ void poll(){
+  playback=media.snapshot();sys=system.snapshot();
+  String track=playback.available?playback.artist+"\n"+playback.title:"";
+  if(!lastTrack.isEmpty()&&!track.isEmpty()&&!track.equals(lastTrack))songEventUntil=android.os.SystemClock.elapsedRealtime()+3000;
+  if(!track.equals(lastTrack)||cover==null)cover=playback.available?media.cover():null;
+  lastTrack=track;
+ }
+ void suspend(){playback=V11MediaSnapshot.unavailable(false);cover=null;lastTrack="";songEventUntil=0;}
+ void choosePlayer(String pkg){media.choosePackage(pkg);lastTrack="";cover=null;poll();}
+ List<String> players(){return media.playerPackages();}
+ String activePlayer(){return media.activePackage();}
+ boolean songChanged(){return playback.available&&android.os.SystemClock.elapsedRealtime()<songEventUntil;}
+ void resetTrip(){trip.reset();}
+ boolean command(String id,double fraction){boolean ok=id.equals("p_vol_min")||id.equals("p_vol_max")?media.volume(id):media.command(id,fraction);poll();return ok;}
+ static boolean clickable(String id){return Arrays.asList("p_prew","p_play","p_next","p_progress","p_vol_min","p_vol_max","p_player","a_bluetooth","a_wi_fi","a_light").contains(id);}
+
+ void setFix(Location l){fix=l;if(l==null)trip.invalidateFix();else trip.accept(l.getElapsedRealtimeNanos()/1000000L,l.getSpeed());if(l==null||l.getSpeed()>.3f)stableSince=-1;else if(stableSince<0)stableSince=android.os.SystemClock.elapsedRealtime();}
  boolean moving(){return fix!=null&&fix.getSpeed()>1f;}
  boolean stationary(){return fix!=null&&stableSince>=0&&android.os.SystemClock.elapsedRealtime()-stableSince>=3000;}
  private JSONObject read(String name){try(InputStream in=ctx.getAssets().open("v11_native/"+name)){ByteArrayOutputStream o=new ByteArrayOutputStream();byte[] b=new byte[4096];int n;while((n=in.read(b))!=-1)o.write(b,0,n);return new JSONObject(new String(o.toByteArray(),StandardCharsets.UTF_8));}catch(Exception e){return new JSONObject();}}
@@ -40,6 +67,39 @@ final class NativeV11Instruments {
  void draw(Canvas c,RectF r,String id,int theme,int v,int color){
  if(r.width()<1||r.height()<1)return;c.save();c.clipRect(r);Calendar now=Calendar.getInstance();float kmh=fix==null?Float.NaN:fix.getSpeed()*3.6f;
  switch(id){
+ case "p_prew":case "p_play":case "p_next":case "p_vol_min":case "p_vol_max":{
+  String tag=id.equals("p_play")?(playback.playing?"pause":"play"):"";
+  String name=tag.isEmpty()?"":ref(id,theme,v,tag);
+  if(name.isEmpty()&&id.equals("p_play"))name=ref(id,theme,v,playback.playing?"p_pause":"p_play");
+  if(!name.isEmpty()&&bitmap("icons/"+name)!=null)image(c,r,"icons/"+name,0);
+  else if(id.equals("p_play"))text(c,r,playback.playing?"Ⅱ":"▶",color,.6f);
+  else if(hasSourceArtwork(id,theme,v))drawSourcePreview(c,r,id,theme,v);
+  else text(c,r,id.equals("p_prew")?"⏮":id.equals("p_next")?"⏭":id.equals("p_vol_min")?"−":"+",color,.6f);
+  break;}
+ case "p_album":
+  if(cover!=null){float scale=Math.min(r.width()/cover.getWidth(),r.height()/cover.getHeight());float bw=cover.getWidth()*scale,bh=cover.getHeight()*scale;p.setColor(Color.WHITE);p.setAlpha(255);c.drawBitmap(cover,null,new RectF(r.centerX()-bw/2,r.centerY()-bh/2,r.centerX()+bw/2,r.centerY()+bh/2),p);}
+  else if(hasSourceArtwork(id,theme,v))drawSourcePreview(c,r,id,theme,v);else text(c,r,"—",color,.4f);break;
+ case "p_album_tv":text(c,r,playback.artist.isEmpty()?"—":playback.artist,color,.45f);break;
+ case "p_song_tv":text(c,r,playback.title.isEmpty()?"—":playback.title,color,.45f);break;
+ case "p_time_start_tv":text(c,r,V11SystemSnapshot.mediaTime(playback.position),color,.5f);break;
+ case "p_progress":{
+  double progress=playback.progress();if(Double.isNaN(progress)){text(c,r,"—",color,.4f);break;}
+  p.setStyle(Paint.Style.FILL);p.setColor(0x665c6973);float h=Math.max(2,r.height()*.14f),y=r.centerY()-h/2;
+  c.drawRoundRect(new RectF(r.left,y,r.right,y+h),h/2,h/2,p);p.setColor(color);c.drawRoundRect(new RectF(r.left,y,r.left+(float)(r.width()*progress),y+h),h/2,h/2,p);break;}
+ case "p_player":text(c,new RectF(r.left,r.top,r.right,r.top+r.height()*.45f),playback.title.isEmpty()?"Audio Player":playback.title,color,.5f);
+  text(c,new RectF(r.left,r.top+r.height()*.45f,r.right,r.bottom),playback.available?(playback.playing?"Ⅱ":"▶")+"  "+V11SystemSnapshot.mediaTime(playback.position):"—",color,.5f);break;
+ case "c_average_speed":case "c_odometr":case "c_speed_max":case "c_time_all":case "c_time_stop":case "c_time_work":
+  text(c,r,V11SystemSnapshot.tripValue(trip,id),color,.48f);break;
+ case "a_bluetooth":case "a_wi_fi":case "a_battery":case "a_light":{
+  String tag="";
+  if(id.equals("a_bluetooth")&&sys.bluetooth!=V11SystemSnapshot.State.UNKNOWN)tag=sys.bluetooth==V11SystemSnapshot.State.ON?"bluetooth_on":"bluetooth_off";
+  if(id.equals("a_wi_fi")&&sys.wifi!=V11SystemSnapshot.State.UNKNOWN)tag=sys.wifi==V11SystemSnapshot.State.ON?"wifi_on":"wifi_off";
+  if(id.equals("a_battery")&&sys.batteryPercent>=0)tag="image"+Math.min(100,Math.max(0,Math.round(sys.batteryPercent/20f)*20));
+  String name=tag.isEmpty()?"":ref(id,theme,v,tag);
+  if(!name.isEmpty()&&bitmap("icons/"+name)!=null){
+   image(c,new RectF(r.left,r.top,r.right,r.top+r.height()*.7f),"icons/"+name,0);
+   text(c,new RectF(r.left,r.top+r.height()*.7f,r.right,r.bottom),sys.label(id),color,.7f);
+  }else text(c,r,sys.label(id),color,.45f);break;}
  case "d_clock":text(c,r,new SimpleDateFormat("H:mm",new Locale("ro","RO")).format(now.getTime()),color,.55f);break;
  case "d_data":text(c,r,new SimpleDateFormat("EEE, dd",new Locale("ro","RO")).format(now.getTime()),color,.40f);break;
  case "d_analog_clock":

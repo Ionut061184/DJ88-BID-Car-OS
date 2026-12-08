@@ -24,7 +24,7 @@ public final class NativeV11Activity extends Activity {
     private NativeV11Instruments instruments;
     private NativeV11Gps gps;
     private final android.os.Handler ticks=new android.os.Handler(android.os.Looper.getMainLooper());
-    private final Runnable tick=new Runnable(){public void run(){if(scene!=null)scene.invalidate();ticks.postDelayed(this,1000);}};
+    private final Runnable tick=new Runnable(){public void run(){if(instruments!=null)instruments.poll();if(scene!=null)scene.invalidate();ticks.postDelayed(this,1000);}};
     private NativeV11Art art;
     private FrameLayout diamondTray;
     private JSONObject diamondModels;
@@ -195,6 +195,9 @@ public final class NativeV11Activity extends Activity {
         addRow("Straturi și grupuri",()->{closePanel();edge="right";showProperties();refreshArrows();});
         addRow("＋ Smart Container",()->showSmartConfig(false));
         addRow("GPS · activează datele reale",this::enableGps);
+        addRow("Audio Player · alege playerul",this::choosePlayer);
+        addRow("Acces media Android",this::requestMediaAccess);
+        addRow("Resetează statisticile GPS",()->confirm("Resetezi statisticile acestei sesiuni?",()->{instruments.resetTrip();scene.invalidate();closePanel();}));
         addRow("Home Screen theme",this::showThemes);
         addRow("Culori",this::showColors);
         addRow("Fundaluri",this::showWallpapers);
@@ -409,14 +412,14 @@ public final class NativeV11Activity extends Activity {
     private void showEvents(boolean group){
         newPanel();addRow("‹",this::showLayerProperties);
         addRow(group?"Activare grup la eveniment":"Show the widget when",null);
-        for(int i=0;i<EVENTS.length;i++){final String key=EVENTS[i];boolean supported=key.equals("none")||key.equals("day")||key.equals("night");
+        for(int i=0;i<EVENTS.length;i++){final String key=EVENTS[i];boolean supported=key.equals("none")||key.equals("day")||key.equals("night")||key.equals("move")||key.equals("stop")||key.equals("song");
             addRow(EVENT_LABELS[i]+(supported?"":" · semnal indisponibil"),supported?()->{if(group)scene.setGroupEvent(key);else scene.setLayerString("show",key);showLayerProperties();}:null);}
     }
     private void showActions(){
         newPanel();addRow("Choose what to launch when you click on the widget",null);
         for(String action:new String[]{"Empty","Screensaver","Battery statistics","Player used","Your application","Shortcut"}){
             if(action.equals("Your application"))addRow(action,()->showInstalled(false,true));
-            else if(action.equals("Player used")||action.equals("Shortcut"))addRow(action+" · încă neportat",null);
+            else if(action.equals("Shortcut"))addRow(action+" · încă neportat",null);
             else addRow(action,()->{scene.assignAction(action,"","");showLayerProperties();});
         }
         addRow("Replace an element in the widget",()->chooseLayerType(true));
@@ -479,6 +482,18 @@ public final class NativeV11Activity extends Activity {
     }
     private void runNativeAction(JSONObject action){
         String kind=action.optString("kind"),type=action.optString("action","Empty"),target=action.optString("target");
+        if(type.equals("V11Widget")){
+            if(kind.equals("a_wi_fi")){openSettings(android.provider.Settings.ACTION_WIFI_SETTINGS);return;}
+            if(kind.equals("a_bluetooth")){openSettings(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS);return;}
+            if(kind.equals("a_light")){openSettings(android.provider.Settings.ACTION_DISPLAY_SETTINGS);return;}
+            if(kind.equals("p_player"))kind="p_play";
+            if(!instruments.command(kind,action.optDouble("fraction",0)))notice("Comandă media indisponibilă.");
+            scene.invalidate();return;
+        }
+        if(type.equals("Player used")){
+            String pkg=instruments.activePlayer();if(pkg.isEmpty()){notice("Player indisponibil");return;}
+            confirm("Deschizi playerul extern în staționare?",()->{try{android.content.Intent intent=getPackageManager().getLaunchIntentForPackage(pkg);if(intent!=null)startActivity(intent);else notice("Playerul nu poate fi deschis.");}catch(RuntimeException ex){notice("Playerul nu poate fi deschis.");}});return;
+        }
         if(kind.equals("androidApp")||kind.equals("youtube")||type.equals("Your application")){
             confirm("Deschizi aplicația externă în staționare?",()->{
                 try{
@@ -515,7 +530,7 @@ public final class NativeV11Activity extends Activity {
         if(code==7011&&gps!=null&&checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)==android.content.pm.PackageManager.PERMISSION_GRANTED)gps.start();
     }
     @Override protected void onResume(){super.onResume();ticks.removeCallbacks(tick);ticks.post(tick);if(gps!=null&&checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)==android.content.pm.PackageManager.PERMISSION_GRANTED)gps.start();}
-    @Override protected void onPause(){ticks.removeCallbacks(tick);if(gps!=null)gps.stop();super.onPause();}
+    @Override protected void onPause(){ticks.removeCallbacks(tick);if(gps!=null)gps.stop();if(instruments!=null)instruments.suspend();super.onPause();}
 
     private String themeName(int n){return "Theme "+new String[]{"One","Two","Three"}[Math.max(1,Math.min(3,n))-1];}
     private void showThemes(){
@@ -528,5 +543,16 @@ public final class NativeV11Activity extends Activity {
             }));
         }
         addRow("‹",()->{if(edge.equals("left"))showCategories();else showMainMenu();});
+    }
+
+    private void openSettings(String action){try{startActivity(new android.content.Intent(action));}catch(RuntimeException e){notice("Setare indisponibilă.");}}
+    private void requestMediaAccess(){new android.app.AlertDialog.Builder(this).setTitle("Acces media Android").setMessage("Android cere acces la notificări pentru a controla sesiunile media externe. Editorul nu citește și nu stochează textul notificărilor. Poți refuza sau revoca accesul oricând.").setNegativeButton("Cancel",null).setPositiveButton("Setări",(dialog,which)->openSettings(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)).show();}
+    private void choosePlayer(){
+        newPanel();addRow("Audio Player",null);addRow("Automat",()->{instruments.choosePlayer("");closePanel();});
+        for(String pkg:instruments.players()){
+            String label=pkg;try{label=getPackageManager().getApplicationLabel(getPackageManager().getApplicationInfo(pkg,0)).toString();}catch(Exception ignored){}
+            addRow(label,()->{instruments.choosePlayer(pkg);closePanel();});
+        }
+        addRow("Acces media Android",this::requestMediaAccess);
     }
 }
