@@ -14,6 +14,8 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - name: Install SVG rasterizer
+        run: python3 -m pip install cairosvg
       - name: Extract byte-identical V11 source assets
         run: python3 tools/extract_v11_native.py
       - uses: gradle/actions/setup-gradle@v4
@@ -50,9 +52,18 @@ jobs:
                   assert hashlib.sha256(apk.read("assets/v11_native/"+name)).hexdigest()==expected,name
           print("PASS: 104 original assets byte-identical")
           PY
-          cp "$APK" dist/DJ88-V11-native-stage5-TEST.apk
+          python3 - "$APK" <<'PY'
+          import hashlib,json,zipfile,sys
+          from pathlib import Path
+          manifest=json.loads(Path("app/src/main/assets/v11_native/instrument-hashes.json").read_text())
+          assert len(manifest)==212
+          with zipfile.ZipFile(sys.argv[1]) as apk:
+              for name,expected in manifest.items():
+                  assert hashlib.sha256(apk.read("assets/v11_native/"+name)).hexdigest()==expected,name
+          PY
+          cp "$APK" dist/DJ88-V11-native-stage7-TEST.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: V11-native-stage5-TEST-not-final
+          name: V11-native-stage7-TEST-not-final
           path: dist/*
           if-no-files-found: error

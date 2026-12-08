@@ -18,13 +18,14 @@ public final class NativeV11Canvas extends View {
     interface ActionHandler { void run(JSONObject action); }
     private final ActionHandler actions;
     private final NativeV11Art art;
+    private final NativeV11Instruments instruments;
     private String propertyBefore;
     private boolean preview=false,drag=false,resize=false,moved=false;
     private int pointer=-1;
     private float downX,downY,x0,y0,w0,h0;
     private String before;
-    public NativeV11Canvas(Context ctx,Runnable outside,NativeV11Art art,ActionHandler actions){
-        super(ctx);this.outside=outside;this.art=art;this.actions=actions;prefs=ctx.getSharedPreferences("dj88_v11_native_theme",Context.MODE_PRIVATE);state=fresh();setFocusable(true);
+    public NativeV11Canvas(Context ctx,Runnable outside,NativeV11Art art,ActionHandler actions,NativeV11Instruments instruments){
+        super(ctx);this.outside=outside;this.art=art;this.actions=actions;this.instruments=instruments;prefs=ctx.getSharedPreferences("dj88_v11_native_theme",Context.MODE_PRIVATE);state=fresh();setFocusable(true);
     }
     private static void set(JSONObject j,String key,Object value){try{j.put(key,value);}catch(JSONException ex){throw new IllegalStateException(ex);}}
     private static JSONObject parse(String s){try{return new JSONObject(s);}catch(Exception ex){return null;}}
@@ -105,6 +106,7 @@ public final class NativeV11Canvas extends View {
             }
             JSONArray layers=activeLayers(b);
             for(int li=0;li<layers.length();li++){JSONObject l=layers.optJSONObject(li);if(l==null)continue;String show=l.optString("show","none");if(preview&&!eventMatches(show))continue;RectF lr=layerRect(r,l);c.saveLayerAlpha(lr,Math.round((float)l.optDouble("opacity",1)*255));
+            if(NativeV11Instruments.supports(l.optString("kind")))instruments.draw(c,lr,l.optString("kind"),2,l.optInt("variant"),resolvedColor("text"));
             if(l.optString("kind").equals("diamond"))art.draw(c,lr,l.optString("preset"),l.optInt("glass",72),l.optInt("rim",100),false);
             if(l.optString("kind").equals("text")){
                 c.save();c.clipRect(lr);p.setColor(l.optInt("color",resolvedColor("text")));p.setStyle(Paint.Style.FILL);p.setTextAlign(Paint.Align.CENTER);p.setTypeface(Typeface.create(l.optString("fontFamily","sans-serif"),Typeface.NORMAL));p.setTextSize(Math.max(dp(7),lr.height()*(float)l.optDouble("font",30)/100f));String text=l.optString("text");while(p.measureText(text)>lr.width()*.96f&&p.getTextSize()>dp(7))p.setTextSize(p.getTextSize()-1);c.drawText(text,lr.centerX(),lr.centerY()-(p.ascent()+p.descent())/2,p);c.restore();
@@ -230,6 +232,8 @@ public final class NativeV11Canvas extends View {
         int mode=getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK;
         if(event.equals("night"))return mode==android.content.res.Configuration.UI_MODE_NIGHT_YES;
         if(event.equals("day"))return mode==android.content.res.Configuration.UI_MODE_NIGHT_NO;
+        if(event.equals("move"))return instruments.moving();
+        if(event.equals("stop"))return instruments.stationary();
         // Never assume a vehicle is stationary when no verified sensor is connected.
         return false;
     }

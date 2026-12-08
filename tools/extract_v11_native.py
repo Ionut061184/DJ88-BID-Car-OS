@@ -63,3 +63,37 @@ assert len(assets)==104
 (dest/"original-assets.json").write_text(json.dumps(assets,ensure_ascii=False),encoding="utf-8")
 (dest/"original-sha256.json").write_text(json.dumps(asset_hashes),encoding="utf-8")
 print("104 original preview, wallpaper and CLP assets preserved.")
+
+# Preserve every CLP9 icon and original layout reference, plus CLP12 speed frames.
+clp9=json.JSONDecoder().raw_decode(source.split("const CLP9=",1)[1])[0]
+frames,end=json.JSONDecoder().raw_decode(source.split("CLP12={frames:",1)[1])
+gauge=json.JSONDecoder().raw_decode(source.split("CLP12={frames:",1)[1][end:].split("gauge:",1)[1])[0]
+assert len(clp9["icons"])==170 and len(clp9["layouts"])==166 and len(frames)==42
+import cairosvg
+instrument_index={}
+instrument_hashes={}
+for category,items in (("icons",clp9["icons"]),("frames",frames)):
+    for key,uri in items.items():
+        assert re.fullmatch(r"[a-zA-Z0-9_.-]+",key)
+        prefix,payload=uri.split(",",1)
+        ext={"data:image/webp;base64":"webp","data:image/svg+xml;base64":"svg"}[prefix]
+        raw=base64.b64decode(payload,validate=True)
+        name=f"instruments/{category}/{key}.{ext}"
+        target=dest/name
+        target.parent.mkdir(parents=True,exist_ok=True)
+        target.write_bytes(raw)
+        instrument_hashes[name]=hashlib.sha256(raw).hexdigest()
+        if ext=="svg":
+            # Derived raster, original SVG remains byte-identical.
+            name=f"instruments/{category}/{key}.png"
+            try:
+                cairosvg.svg2png(bytestring=raw,write_to=str(dest/name),output_width=512,output_height=512)
+            except Exception:
+                # Not silently substitute a different image.
+                continue
+        instrument_index[category+"/"+key]=name
+(dest/"instrument-index.json").write_text(json.dumps(instrument_index),encoding="utf-8")
+(dest/"instrument-hashes.json").write_text(json.dumps(instrument_hashes),encoding="utf-8")
+(dest/"instrument-layouts.json").write_text(json.dumps(clp9["layouts"]),encoding="utf-8")
+(dest/"instrument-gauge.json").write_text(json.dumps(gauge),encoding="utf-8")
+print("170 original icons, 166 layouts and 42 speed frames preserved.")

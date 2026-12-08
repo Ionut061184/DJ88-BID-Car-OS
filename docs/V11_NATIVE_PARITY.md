@@ -25,3 +25,6 @@ Model nativ box/groups/active/layers, migrare din schema anterioară, adăugare/
 
 ## Etapa 6 — aplicații și acțiuni
 Listă Android reală cu pictograme/căutare, asociere componentă lansabilă, Smart Container cu URL YouTube validat, mod editare/interactiv, lansare externă explicită în staționare, acțiuni Screensaver/Battery statistics/Your application, condiții zi/noapte din UI mode. Nu încorporează aplicații externe ori video în container. Stop/move/song/weather/notification și Player used/Shortcut nu sunt conectate; nu se simulează. Nu este paritate V11.
+
+## Etapa 7 — instrumente native
+170 pictograme CLP9, 166 referințe layout, 42 cadre CLP12 conservate și verificate la compilare; SVG original plus raster derivat unde conversia reușește. Ceasuri, dată, viteză, cadrane, altitudine și busolă native. GPS foreground cu aceleași filtre ca BidGpsSpeed, fără traseu stocat; lipsa fixului nu este zero. Tema 2 este folosită provizoriu pentru cadrane; selectorul celor 3 teme, geometria grafică exactă, unități și teste hardware rămân restante.

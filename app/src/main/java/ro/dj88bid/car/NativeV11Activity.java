@@ -21,6 +21,10 @@ public final class NativeV11Activity extends Activity {
     private final Map<String,View> controls=new LinkedHashMap<>();
     private boolean full=true;
     private NativeV11Canvas scene;
+    private NativeV11Instruments instruments;
+    private NativeV11Gps gps;
+    private final android.os.Handler ticks=new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable tick=new Runnable(){public void run(){if(scene!=null)scene.invalidate();ticks.postDelayed(this,1000);}};
     private NativeV11Art art;
     private FrameLayout diamondTray;
     private JSONObject diamondModels;
@@ -45,7 +49,9 @@ public final class NativeV11Activity extends Activity {
         root.addView(artwork,new FrameLayout.LayoutParams(-1,-1));
         art=new NativeV11Art(this);
         try{diamondModels=art.readModels();}catch(Exception e){notice("Catalog Diamond indisponibil");finish();return;}
-        scene=new NativeV11Canvas(this,()->closePanel(),art,this::runNativeAction);
+        instruments=new NativeV11Instruments(this);
+        scene=new NativeV11Canvas(this,()->closePanel(),art,this::runNativeAction,instruments);
+        gps=new NativeV11Gps(this,fix->{instruments.setFix(fix);scene.invalidate();});
         root.addView(scene,new FrameLayout.LayoutParams(-1,-1));
         scene.loadSaved();
         hot("Undo",()->scene.undo(),true);
@@ -144,11 +150,11 @@ public final class NativeV11Activity extends Activity {
             int count=Math.max(1,counts==null?1:counts.optInt(1,1));
             for(int j=0;j<count;j++){
                 final int variant=j;
-                boolean supported=id.equals("text");
-                addPreviewRow(label+(count>1?" "+j:""),"previews/"+id+":"+j,supported?()->{scene.add("text",variant);closePanel();}:null);
+                boolean supported=id.equals("text")||NativeV11Instruments.supports(id);
+                addPreviewRow(label+(count>1?" "+j:""),"previews/"+id+":"+j,supported?()->{scene.add(id,variant);closePanel();}:null);
             }
         }
-        addRow("Numai Text liber este implementat în acest lot; celelalte variante sunt inventariate.",null);
+        addRow("Widgeturile neportate rămân doar în inventar.",null);
     }
     private void showMainMenu(){
         newPanel();
@@ -157,6 +163,7 @@ public final class NativeV11Activity extends Activity {
         addRow("Catalog widgeturi",()->{closePanel();edge="left";showCategories();refreshArrows();});
         addRow("Straturi și grupuri",()->{closePanel();edge="right";showProperties();refreshArrows();});
         addRow("＋ Smart Container",()->showSmartConfig(false));
+        addRow("GPS · activează datele reale",this::enableGps);
         addRow("Culori",this::showColors);
         addRow("Fundaluri",this::showWallpapers);
         addRow("Pagini",()->{closePanel();edge="bottom";showPages();refreshArrows();});
@@ -454,4 +461,17 @@ public final class NativeV11Activity extends Activity {
             content.setOnClickListener(v->dialog.dismiss());dialog.setContentView(content);dialog.show();
         }
     }
+
+    private void enableGps(){
+        if(checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)!=android.content.pm.PackageManager.PERMISSION_GRANTED){
+            requestPermissions(new String[]{android.Manifest.permission.ACCESS_FINE_LOCATION,android.Manifest.permission.ACCESS_COARSE_LOCATION},7011);
+        }else if(gps!=null)gps.start();
+        closePanel();
+    }
+    @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] results){
+        super.onRequestPermissionsResult(code,permissions,results);
+        if(code==7011&&gps!=null&&checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)==android.content.pm.PackageManager.PERMISSION_GRANTED)gps.start();
+    }
+    @Override protected void onResume(){super.onResume();ticks.removeCallbacks(tick);ticks.post(tick);if(gps!=null&&checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)==android.content.pm.PackageManager.PERMISSION_GRANTED)gps.start();}
+    @Override protected void onPause(){ticks.removeCallbacks(tick);if(gps!=null)gps.stop();super.onPause();}
 }
