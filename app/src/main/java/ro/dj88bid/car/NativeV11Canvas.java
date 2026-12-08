@@ -126,7 +126,7 @@ public final class NativeV11Canvas extends View {
                 String label=smart.optString("label","Smart Container");
                 while(p.measureText(label)>r.width()*.9f&&p.getTextSize()>dp(7))p.setTextSize(p.getTextSize()-1);
                 c.save();c.clipRect(r);c.drawText(label,r.centerX(),r.centerY()-dp(4),p);
-                p.setTextSize(dp(10));c.drawText("Deschide aplicația",r.centerX(),r.centerY()+dp(14),p);c.restore();
+                p.setTextSize(dp(10));c.drawText(smart.optString("kind").equals("localVideo")?"Video local": "Deschide aplicația",r.centerX(),r.centerY()+dp(14),p);c.restore();
             }
             JSONArray layers=activeLayers(b);
             for(int li=0;li<layers.length();li++){JSONObject l=layers.optJSONObject(li);if(l==null)continue;String show=l.optString("show","none");if(preview&&!eventMatches(show))continue;RectF lr=layerRect(r,l);if(lr.isEmpty()||lr.right<0||lr.bottom<0||lr.left>getWidth()||lr.top>getHeight())continue;int alpha=Math.max(0,Math.min(255,Math.round((float)l.optDouble("opacity",1)*255)));if(alpha==0)continue;if(alpha==255){c.save();c.clipRect(lr);}else c.saveLayerAlpha(lr,alpha);
@@ -275,6 +275,7 @@ public final class NativeV11Canvas extends View {
     public String groupEvent(){return selected==null?"none":activeGroup(selected).optString("event","none");}
     public void setGroupEvent(String event){if(selected==null)return;snapshot();set(activeGroup(selected),"event",event);changed();}
     public JSONObject smart(){return selected==null?null:selected.optJSONObject("smart");}
+    public RectF smartBounds(JSONObject config){if(config==null)return null;for(int n=0;n<boxes().length();n++){JSONObject b=boxes().optJSONObject(n);if(b!=null&&b.optJSONObject("smart")==config&&(preview||config.optBoolean("interactive")))return rect(b);}return null;}
     public void assignSmart(String kind,String label,String target,boolean existing){
         if(existing&&selected==null)return;
         if(!existing&&boxes().length()>=150)return;

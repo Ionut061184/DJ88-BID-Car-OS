@@ -24,7 +24,7 @@ public final class NativeV11Activity extends Activity {
     private NativeV11Instruments instruments;
     private NativeV11Gps gps;
     private final android.os.Handler ticks=new android.os.Handler(android.os.Looper.getMainLooper());
-    private final Runnable tick=new Runnable(){public void run(){if(instruments!=null)instruments.poll();if(scene!=null)scene.invalidate();ticks.postDelayed(this,1000);}};
+    private final Runnable tick=new Runnable(){public void run(){if(instruments!=null)instruments.poll();if(scene!=null)scene.invalidate();checkVideo();ticks.postDelayed(this,1000);}};
     private NativeV11Art art;
     private final NativeV11TextureCache textures=new NativeV11TextureCache();
     private NativeV11FrameMonitor frameMonitor;
@@ -34,7 +34,10 @@ public final class NativeV11Activity extends Activity {
     private int diamondIntent=0;
     private JSONObject importShapeDraft;
     private boolean importShapeCreate;
-    private static final int PICK_SHAPE=7110,PICK_LAYER=7111;
+    private static final int PICK_SHAPE=7110,PICK_LAYER=7111,PICK_VIDEO=7112;
+    private boolean videoReplace;
+    private JSONObject videoConfig;
+    private NativeV11LocalVideo videoOverlay;
     private int dp(float v){return Math.round(v*getResources().getDisplayMetrics().density);}
     @Override public void onCreate(Bundle state){
         super.onCreate(state);
@@ -57,7 +60,7 @@ public final class NativeV11Activity extends Activity {
         try{diamondModels=art.readModels();}catch(Exception e){notice("Catalog Diamond indisponibil");finish();return;}
         instruments=new NativeV11Instruments(this,textures);
         scene=new NativeV11Canvas(this,()->closePanel(),art,this::runNativeAction,instruments,textures);
-        gps=new NativeV11Gps(this,fix->{instruments.setFix(fix);scene.invalidate();});
+        gps=new NativeV11Gps(this,fix->{instruments.setFix(fix);scene.invalidate();checkVideo();});
         root.addView(scene,new FrameLayout.LayoutParams(-1,-1));
         scene.loadSaved();
         hot("Undo",()->scene.undo(),true);
@@ -115,13 +118,14 @@ public final class NativeV11Activity extends Activity {
         place(controls.get("bottom"),(w-size)/2,h-size,size,size);
         if(panel!=null)positionPanel();
         if(diamondTray!=null)positionDiamondTray();
+        checkVideo();
     }
     private void applyFullscreen(){
         getWindow().getDecorView().setSystemUiVisibility(full?5894:0);
     }
     @Override public void onWindowFocusChanged(boolean f){super.onWindowFocusChanged(f);if(f)applyFullscreen();}
-    @Override public void onBackPressed(){if(panel!=null)closePanel();else super.onBackPressed();}
-    private void closePanel(){if(panel!=null){root.removeView(panel);panel=null;}closeDiamondTray();edge="";refreshArrows();}
+    @Override public void onBackPressed(){if(videoOverlay!=null)stopVideo();else if(panel!=null)closePanel();else super.onBackPressed();}
+    private void closePanel(){stopVideo();if(panel!=null){root.removeView(panel);panel=null;}closeDiamondTray();edge="";refreshArrows();}
     private void refreshArrows(){for(String n:new String[]{"left","right","bottom"}){View v=controls.get(n);if(v!=null)v.invalidate();}}
     private void toggle(String name){if(edge.equals(name)){closePanel();return;}closePanel();edge=name;
         if(name.equals("left"))showCategories();
@@ -136,6 +140,7 @@ public final class NativeV11Activity extends Activity {
         g.setCornerRadius(dp(button?9:16));g.setStroke(dp(button?1:2),button?0xff8e9ba2:0xffbda68d);return g;
     }
     private void newPanel(){
+        stopVideo();
         closeDiamondTray();
         if(panel!=null)root.removeView(panel);
         panel=new FrameLayout(this);panel.setBackground(glass(false));panel.setPadding(dp(8),dp(8),dp(8),dp(8));panel.setClickable(true);
@@ -461,8 +466,11 @@ public final class NativeV11Activity extends Activity {
     private void showSmartConfig(boolean existing){
         edge="right";newPanel();addRow("Smart Container · Aplicații interactive",null);
         addRow("Alege aplicația Android",()->showInstalled(existing,false));
+        addRow("Aplicații OEM QF001",()->showOemApps(existing));
+        addRow("Video local · în container",()->pickLocalVideo(existing));
+        addRow("YouTube · aplicație fără link",()->assignYoutubeApp(existing));
         addRow("Adresă URL / video YouTube",()->showYoutube(existing));
-        addRow("Aplicațiile se deschid extern; integrarea în container necesită suport QF001.",null);
+        addRow("Video local: redare în container. Aplicațiile externe necesită suport OEM pentru încorporare.",null);
         addRow("Cancel",this::closePanel);refreshArrows();
     }
     private java.util.List<android.content.pm.ResolveInfo> installedApps(){
@@ -515,6 +523,10 @@ public final class NativeV11Activity extends Activity {
     }
     private void runNativeAction(JSONObject action){
         String kind=action.optString("kind"),type=action.optString("action","Empty"),target=action.optString("target");
+        if(kind.equals("localVideo")){openLocalVideo(action);return;}
+        if(kind.equals("oemApp")||kind.equals("youtubeApp")){
+            confirm("Deschizi aplicația externă în staționare?",()->{if(!instruments.stationary()){notice("Staționare GPS neconfirmată.");return;}try{android.content.Intent intent;if(kind.equals("oemApp")){android.content.ComponentName component=NativeV11OemApps.resolve(getPackageManager(),target);if(component==null){notice("Componentă OEM indisponibilă");return;}intent=new android.content.Intent(android.content.Intent.ACTION_MAIN).addCategory(android.content.Intent.CATEGORY_LAUNCHER).setComponent(component);}else{intent=getPackageManager().getLaunchIntentForPackage("com.google.android.youtube");if(intent==null){notice("YouTube nu este instalat.");return;}}startActivity(intent);}catch(RuntimeException ex){notice("Aplicația nu poate fi deschisă.");}});return;
+        }
         if(type.equals("V11Widget")){
             if(kind.equals("a_wi_fi")){openSettings(android.provider.Settings.ACTION_WIFI_SETTINGS);return;}
             if(kind.equals("a_bluetooth")){openSettings(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS);return;}
@@ -529,6 +541,7 @@ public final class NativeV11Activity extends Activity {
         }
         if(kind.equals("androidApp")||kind.equals("youtube")||type.equals("Your application")){
             confirm("Deschizi aplicația externă în staționare?",()->{
+                if(!instruments.stationary()){notice("Staționare GPS neconfirmată.");return;}
                 try{
                     android.content.Intent intent;
                     if(kind.equals("youtube")){String id=youtubeId(target);if(id.isEmpty())return;intent=new android.content.Intent(android.content.Intent.ACTION_VIEW,android.net.Uri.parse("https://www.youtube.com/watch?v="+id));}
@@ -563,7 +576,7 @@ public final class NativeV11Activity extends Activity {
         if(code==7011&&gps!=null&&checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)==android.content.pm.PackageManager.PERMISSION_GRANTED)gps.start();
     }
     @Override protected void onResume(){super.onResume();if(android.os.Build.VERSION.SDK_INT>=24){if(frameMonitor==null)frameMonitor=new NativeV11FrameMonitor(getWindow(),getWindowManager().getDefaultDisplay().getRefreshRate());frameMonitor.start();}if(scene!=null)scene.animationsActive(true);ticks.removeCallbacks(tick);ticks.post(tick);if(gps!=null&&checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)==android.content.pm.PackageManager.PERMISSION_GRANTED)gps.start();}
-    @Override protected void onPause(){if(frameMonitor!=null)frameMonitor.stop();if(scene!=null)scene.animationsActive(false);ticks.removeCallbacks(tick);if(gps!=null)gps.stop();if(instruments!=null)instruments.suspend();super.onPause();}
+    @Override protected void onPause(){stopVideo();if(frameMonitor!=null)frameMonitor.stop();if(scene!=null)scene.animationsActive(false);ticks.removeCallbacks(tick);if(gps!=null)gps.stop();if(instruments!=null)instruments.suspend();super.onPause();}
 
     private String themeName(int n){return "Theme "+new String[]{"One","Two","Three"}[Math.max(1,Math.min(3,n))-1];}
     private void showThemes(){
@@ -663,6 +676,9 @@ public final class NativeV11Activity extends Activity {
     }
     @Override protected void onActivityResult(int request,int result,android.content.Intent data){
         super.onActivityResult(request,result,data);
+        if(request==PICK_VIDEO){if(result==RESULT_OK&&data!=null&&data.getData()!=null&&"content".equals(data.getData().getScheme())){
+            try{android.net.Uri uri=data.getData();getContentResolver().takePersistableUriPermission(uri,android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION);scene.assignSmart("localVideo","Video local",uri.toString(),videoReplace);closePanel();}
+            catch(RuntimeException ex){notice("Accesul persistent la video nu este disponibil.");}}return;}
         if(request!=PICK_LAYER&&request!=PICK_SHAPE)return;
         if(result!=RESULT_OK||data==null||data.getData()==null){importShapeDraft=null;return;}
         try{
@@ -686,4 +702,44 @@ public final class NativeV11Activity extends Activity {
     @Override public void onTrimMemory(int level){super.onTrimMemory(level);textures.trim(level);}
     @Override public void onLowMemory(){super.onLowMemory();textures.clear();}
     @Override protected void onDestroy(){if(frameMonitor!=null)frameMonitor.stop();textures.clear();super.onDestroy();}
+
+    private void showOemApps(boolean existing){
+        newPanel();addRow("‹ Înapoi",()->showSmartConfig(existing));addRow("QF001 · componente din manifest",null);
+        for(String[] row:NativeV11OemApps.CANDIDATES){
+            boolean available=NativeV11OemApps.available(getPackageManager(),row);
+            addRow(row[0]+(available?" · disponibil pentru încercare":" · indisponibil"),available?()->{scene.assignSmart("oemApp",row[0],NativeV11OemApps.component(row).flattenToString(),existing);closePanel();}:null);
+        }
+        addRow("Lansare externă; încorporare OEM neconfirmată.",null);
+    }
+    private void assignYoutubeApp(boolean existing){
+        if(getPackageManager().getLaunchIntentForPackage("com.google.android.youtube")==null){notice("YouTube nu este instalat.");return;}
+        scene.assignSmart("youtubeApp","YouTube","com.google.android.youtube",existing);closePanel();
+    }
+    private void pickLocalVideo(boolean existing){
+        videoReplace=existing;
+        try{startActivityForResult(new android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT).setType("video/*").addCategory(android.content.Intent.CATEGORY_OPENABLE).addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION|android.content.Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION),PICK_VIDEO);}
+        catch(RuntimeException ex){notice("Selector video indisponibil.");}
+    }
+    private void openLocalVideo(JSONObject action){
+        if(!instruments.stationary()){notice("Video permis numai cu staționare GPS confirmată.");return;}
+        RectF r=scene.smartBounds(action);if(r==null||r.width()<dp(100)||r.height()<dp(80)){notice("Container prea mic sau inactiv.");return;}
+        android.net.Uri uri=android.net.Uri.parse(action.optString("target"));if(!"content".equals(uri.getScheme()))return;
+        closePanel();
+        try{videoConfig=action;videoOverlay=new NativeV11LocalVideo(this,uri,this::stopVideo);root.addView(videoOverlay,new FrameLayout.LayoutParams(1,1));checkVideo();bringEditorControlsForward();}
+        catch(RuntimeException ex){stopVideo();notice("Video indisponibil.");}
+    }
+    private void checkVideo(){
+        if(videoOverlay==null)return;
+        if(scene==null||instruments==null||!instruments.stationary()){stopVideo();return;}
+        RectF r=scene.smartBounds(videoConfig);if(r==null){stopVideo();return;}
+        V11AdaptiveLayout.Box b=workspace();
+        int x=b.x+Math.round(r.left),y=b.y+Math.round(r.top),w=Math.round(r.width()),h=Math.round(r.height());
+        if(w<dp(100)||h<dp(80)){stopVideo();return;}
+        FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)videoOverlay.getLayoutParams();
+        if(lp.leftMargin!=x||lp.topMargin!=y||lp.width!=w||lp.height!=h)place(videoOverlay,x,y,w,h);
+    }
+    private void stopVideo(){
+        if(videoOverlay!=null){videoOverlay.release();root.removeView(videoOverlay);videoOverlay=null;}
+        videoConfig=null;
+    }
 }
