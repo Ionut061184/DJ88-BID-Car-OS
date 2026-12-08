@@ -41,9 +41,8 @@ public final class NativeV11Activity extends Activity {
         root.setBackgroundColor(0xff080e15);
         artwork=new ImageView(this);
         artwork.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        try(InputStream in=getAssets().open("v11_native/facade.webp")){
-            BitmapFactory.Options opt=new BitmapFactory.Options();opt.inScaled=false;opt.inPreferredConfig=Bitmap.Config.ARGB_8888;
-            Bitmap bitmap=BitmapFactory.decodeStream(in,null,opt);
+        try{
+            Bitmap bitmap=textures.asset(this,"facade.webp");
             if(bitmap==null||bitmap.getWidth()!=2048||bitmap.getHeight()!=1152)throw new IOException("Unexpected artwork dimensions");
             artwork.setImageBitmap(bitmap);
         }catch(IOException e){Toast.makeText(this,"Fațada V11 indisponibilă",Toast.LENGTH_LONG).show();finish();return;}
@@ -603,6 +602,12 @@ public final class NativeV11Activity extends Activity {
             shapeSlider("Rugozitate (%)",100,draft.optInt("roughness",35),v->{shapePut(draft,"roughness",v);sample.invalidate();});
             shapeSlider("Direcția luminii (°)",360,draft.optInt("lightAngle",135),v->{shapePut(draft,"lightAngle",v);sample.invalidate();});
             shapeSlider("Relief margine (%)",100,draft.optInt("depth",35),v->{shapePut(draft,"depth",v);sample.invalidate();});
+            CheckBox reflectionBox=new CheckBox(this);reflectionBox.setText("Reflexie fundal static · experimental");reflectionBox.setTextColor(Color.WHITE);reflectionBox.setChecked(draft.optBoolean("wallReflection",false));rows.addView(reflectionBox);reflectionBox.setOnCheckedChangeListener((v,on)->shapePut(draft,"wallReflection",on));
+            if(draft.optString("material").equals("glass")){
+                CheckBox lens=new CheckBox(this);lens.setText("Lentilă optică fundal static · experimental");lens.setTextColor(Color.WHITE);lens.setChecked(draft.optBoolean("backdropLens",false));rows.addView(lens);lens.setOnCheckedChangeListener((v,on)->shapePut(draft,"backdropLens",on));
+                shapeSlider("Intensitate lentilă (%)",100,draft.optInt("lensStrength",40),v->shapePut(draft,"lensStrength",v));
+                addRow("Efectele de fundal se văd în scenă după Aplică.",null);
+            }else shapeSlider("Microtextură metalică (%)",100,draft.optInt("microGrain",0),v->{shapePut(draft,"microGrain",v);sample.invalidate();});
             CheckBox ggx=new CheckBox(this);ggx.setText("Iluminare GGX · experimental");ggx.setTextColor(Color.WHITE);ggx.setChecked(draft.optBoolean("experimentalGGX",false));rows.addView(ggx);
             ggx.setOnCheckedChangeListener((v,on)->{shapePut(draft,"experimentalGGX",on);showShapeEditor(create,draft);});
             if(draft.optBoolean("experimentalGGX",false)){

@@ -13,6 +13,7 @@ final class NativeV11Art {
     private JSONObject originals;
     NativeV11Art(Context context,NativeV11TextureCache cache){this.context=context;this.cache=cache;}
     private JSONObject originalIndex(){if(originals!=null)return originals;try(InputStream in=context.getAssets().open("v11_native/original-assets.json")){ByteArrayOutputStream out=new ByteArrayOutputStream();byte[] b=new byte[4096];int n;while((n=in.read(b))!=-1)out.write(b,0,n);originals=new JSONObject(new String(out.toByteArray(),StandardCharsets.UTF_8));}catch(Exception e){originals=new JSONObject();}return originals;}
+    Bitmap facade(){return cache.asset(context,"facade.webp");}
     Bitmap original(String key,boolean thumb){return cache.asset(context,originalIndex().optString(key,""));}
     JSONObject readModels() throws Exception {
         try(InputStream in=context.getAssets().open("v11_native/diamond.json")){

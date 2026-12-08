@@ -56,6 +56,11 @@ final class NativeV11Materials {
         p.setShader(new RadialGradient(r.centerX()-(float)direction[0]*r.width()*.3f,r.centerY()-(float)direction[1]*r.height()*.3f,Math.max(1,Math.max(r.width(),r.height())*(.35f+band)),new int[]{0x55d3eaff,0x00d3eaff},null,Shader.TileMode.CLAMP));p.setAlpha(Math.round(opacity*strength));c.drawRect(r,p);
         p.setShader(new LinearGradient(lx,ly,rx,ry,new int[]{0xffd9e8ef,0xff586673,0xff14191f,0xff82939e},new float[]{0,.15f,.60f,1},Shader.TileMode.CLAMP));
         p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(Math.max(1f,bevel*2));p.setAlpha(Math.round(opacity*strength*edge));if(bevel>0)c.drawPath(path,p);
+        if(!material.equals("glass")&&shape.optInt("microGrain",0)>0){
+            double grain=V11ShapeGeometry.bound(shape.optDouble("microGrain",0),0,0,100)/100;
+            float period=V11BackdropMath.grainPeriod(Math.min(r.width(),r.height()),grain);
+            p.setStyle(Paint.Style.FILL);p.setShader(new LinearGradient(r.left,r.top,r.left+(float)direction[0]*period,r.top+(float)direction[1]*period,new int[]{0x18ffffff,0x00000000,0x18000000,0x00000000,0x18ffffff},null,Shader.TileMode.REPEAT));p.setAlpha(Math.round(opacity*(float)grain*.5f));c.drawRect(r,p);
+        }
         c.restore();return true;
     }
     private NativeV11Materials(){}

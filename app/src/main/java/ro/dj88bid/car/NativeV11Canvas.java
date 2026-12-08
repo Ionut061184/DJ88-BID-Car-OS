@@ -96,7 +96,9 @@ public final class NativeV11Canvas extends View {
         for(int i=0;i<boxes().length();i++){JSONObject b=boxes().optJSONObject(i);RectF r=rect(b);
             JSONObject advanced=b.optJSONObject("bidShape");Path outline=advanced==null?null:NativeV11Shape.outline(r,advanced);
             if(advanced!=null){
+                backdrop.refract(c,r,outline,advanced);
                 NativeV11Shape.surface(c,r,advanced,outline,getResources().getDisplayMetrics().density);
+                backdrop.reflect(c,r,outline,advanced);
                 if(advanced.optString("fill").equals("image")){c.save();c.clipPath(outline);images.draw(c,r,advanced.optString("imageKey"),advanced.optString("fit","contain"),Math.round(advanced.optInt("alpha",100)*2.55f));c.restore();}
             }
             if(advanced==null&&!b.optString("style","none").equals("none")){
@@ -225,21 +227,25 @@ public final class NativeV11Canvas extends View {
     public void selectWallpaper(String key){snapshot();set(current(),"wallpaper",key);changed();}
     public void setBoxStyle(String style){if(selected==null)return;snapshot();selected.remove("bidShape");set(selected,"style",style);changed();}
     private Bitmap facadeForToolbar;
+    private final NativeV11Backdrop backdrop=new NativeV11Backdrop();
     private void drawBackground(Canvas canvas){
         String key=current().optString("wallpaper","official");
         RectF full=new RectF(0,0,getWidth(),getHeight());
+        int tint=resolvedColor("wall");backdrop.set(key.equals("official")?art.facade():null,full,tint);
         if(!key.equals("official")){
             p.setStyle(Paint.Style.FILL);p.setColor(Color.BLACK);canvas.drawRect(full,p);
             boolean animated=key.startsWith("CLP11/")&&animations.draw(canvas,full,key.substring(6),"cover");
             Bitmap bmp=animated?null:art.original(key,false);
-            if(bmp!=null){float scale=Math.max(full.width()/bmp.getWidth(),full.height()/bmp.getHeight());float bw=bmp.getWidth()*scale,bh=bmp.getHeight()*scale;p.setColor(Color.WHITE);p.setFilterBitmap(true);canvas.drawBitmap(bmp,null,new RectF((full.width()-bw)/2,(full.height()-bh)/2,(full.width()+bw)/2,(full.height()+bh)/2),p);}
+            if(bmp!=null){RectF dst=NativeV11Images.fit(full,bmp.getWidth(),bmp.getHeight(),"cover");p.setColor(Color.WHITE);p.setFilterBitmap(true);canvas.drawBitmap(bmp,null,dst,p);
+                if(!key.equals("CLP11/livefrog")&&!key.equals("CLP11/livesnow")&&!key.equals("solid")&&!key.equals("black"))backdrop.set(bmp,dst,tint);
+            }
             if(key.equals("solid")){p.setColor(resolvedColor("wall")|0xff000000);canvas.drawRect(full,p);}
         }
         if(!key.equals("solid")&&!key.equals("black")){p.setColor(resolvedColor("wall"));canvas.drawRect(full,p);}
         // The V11 official artwork contains the original top toolbar. Retain its strip
         // over alternate wallpapers; layout is provisional until screenshot validation.
         if(!key.equals("official")||Color.alpha(resolvedColor("wall"))>0){
-            if(facadeForToolbar==null)try(java.io.InputStream in=getContext().getAssets().open("v11_native/facade.webp")){BitmapFactory.Options opt=new BitmapFactory.Options();opt.inScaled=false;opt.inPreferredConfig=Bitmap.Config.ARGB_8888;facadeForToolbar=BitmapFactory.decodeStream(in,null,opt);}catch(java.io.IOException ex){}
+            if(facadeForToolbar==null)facadeForToolbar=art.facade();
             if(facadeForToolbar!=null){int top=Math.round(facadeForToolbar.getHeight()*.14f);p.setColor(Color.WHITE);canvas.drawBitmap(facadeForToolbar,new Rect(0,0,facadeForToolbar.getWidth(),top),new RectF(0,0,full.width(),full.height()*.14f),p);}
         }
     }
