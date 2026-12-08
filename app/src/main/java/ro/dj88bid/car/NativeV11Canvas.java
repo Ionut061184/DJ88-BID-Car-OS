@@ -55,7 +55,7 @@ public final class NativeV11Canvas extends View {
                         for(int li=0;li<layers.length();li++){JSONObject layer=layers.optJSONObject(li);if(layer==null)return false;
                             if(layer.has("favorites")){JSONArray favorites=layer.optJSONArray("favorites");if(favorites==null||favorites.length()>30)return false;for(int f=0;f<favorites.length();f++){JSONObject app=favorites.optJSONObject(f);if(app==null||!app.optString("action").equals("Your application")||app.optString("target").length()>512)return false;}}
                             double x=layer.optDouble("x",0),y=layer.optDouble("y",0),w=layer.optDouble("w",100),h=layer.optDouble("h",100),opacity=layer.optDouble("opacity",1);
-                            if(!Double.isFinite(x)||!Double.isFinite(y)||!Double.isFinite(w)||!Double.isFinite(h)||!Double.isFinite(opacity)||x<0||y<0||w<0||h<0||x+w>100.01||y+h>100.01||opacity<0||opacity>1)return false;
+                            if(!Double.isFinite(x)||!Double.isFinite(y)||!Double.isFinite(w)||!Double.isFinite(h)||!Double.isFinite(opacity)||w<0||h<0||w>100.01||h>100.01||!V11ContentPosition.valid(x,w)||!V11ContentPosition.valid(y,h)||opacity<0||opacity>1)return false;
                         }
                     }
                 }
@@ -126,7 +126,7 @@ public final class NativeV11Canvas extends View {
                 else if(b.optString("style").equals("soft"))c.drawRoundRect(r,dp(18),dp(18),p);
                 else c.drawRect(r,p);
             }
-            c.save();if(advanced!=null&&advanced.optBoolean("clip",true))c.clipPath(outline);
+            c.save();c.clipRect(r);if(advanced!=null&&advanced.optBoolean("clip",true))c.clipPath(outline);
             JSONObject smart=b.optJSONObject("smart");
             if(smart!=null){
                 p.setStyle(Paint.Style.FILL);p.setColor(0xc0182028);c.drawRoundRect(r,dp(9),dp(9),p);
@@ -172,12 +172,11 @@ public final class NativeV11Canvas extends View {
     private RectF editRect(){JSONObject l=layer();return editContent&&l!=null?layerRect(rect(selected),l):rect(selected);}
     private void rememberRenderRatio(JSONObject l,RectF old){if(l!=null&&!l.has("renderRatio")&&old.width()>0&&old.height()>0)set(l,"renderRatio",Math.max(.05,Math.min(20,old.width()/old.height())));}
     private void rememberContainerRatios(JSONObject b){RectF old=rect(b);JSONArray gs=groups(b);for(int g=0;g<gs.length();g++){JSONArray ls=gs.optJSONObject(g).optJSONArray("layers");for(int i=0;i<ls.length();i++){JSONObject l=ls.optJSONObject(i);if(l!=null)rememberRenderRatio(l,layerRect(old,l));}}}
-    private boolean canMoveLayer(JSONObject l){return l!=null&&(l.optDouble("w",100)<100||l.optDouble("h",100)<100);}
     private void moveLayerPixels(int dx,int dy){
         JSONObject l=layer();if(l==null)return;RectF r=rect(selected);if(r.width()<=0||r.height()<=0)return;
         double x=l.optDouble("x",0),y=l.optDouble("y",0),w=l.optDouble("w",100),h=l.optDouble("h",100);
-        double nx=Math.max(0,Math.min(100-w,x+dx*100.0/r.width())),ny=Math.max(0,Math.min(100-h,y+dy*100.0/r.height()));
-        if(nx==x&&ny==y)return;snapshot();set(l,"x",nx);set(l,"y",ny);changed();
+        double nx=V11ContentPosition.nudge(x,w,dx,r.width()),ny=V11ContentPosition.nudge(y,h,dy,r.height());
+        if(nx==x&&ny==y)return;if(!fineRepeating)snapshot();set(l,"x",nx);set(l,"y",ny);changed();
     }
     interface ContainerControls { void open(int action); }
     private ContainerControls containerControls;
@@ -186,6 +185,14 @@ public final class NativeV11Canvas extends View {
     private final RectF[] contextButtons={new RectF(),new RectF(),new RectF(),new RectF()};
     private final RectF[] fineButtons={new RectF(),new RectF(),new RectF(),new RectF(),new RectF(),new RectF(),new RectF(),new RectF()};
     private int pressedControl=-1;
+    private boolean fineRepeating;
+    private String fineBefore;
+    private final Runnable repeatFine=new Runnable(){@Override public void run(){
+        if(pressedControl<4||selected==null||preview)return;
+        fineRepeating=true;fineStep(pressedControl-4);postDelayed(this,45);
+    }};
+    private void stopFine(){removeCallbacks(repeatFine);if(fineRepeating&&fineBefore!=null&&!fineBefore.equals(state.toString()))remember(fineBefore);fineRepeating=false;fineBefore=null;}
+    @Override protected void onDetachedFromWindow(){stopFine();super.onDetachedFromWindow();}
     private void controlRects(){
         if(selected==null||preview)return;
         RectF r=rect(selected);float w=getWidth(),h=getHeight(),d=Math.max(16,Math.min(dp(64),h*.08f)),gap=d*.12f,pad=d*.12f;
@@ -275,10 +282,10 @@ public final class NativeV11Canvas extends View {
         int action=e.getActionMasked();
         if(action==MotionEvent.ACTION_DOWN){
             pointer=e.getPointerId(0);downX=e.getX();downY=e.getY();drag=false;resize=false;moved=false;dragContent=false;dragLayer=null;edgeX=edgeY=0;
-            pressedControl=-1;favoriteSwipe=null;
+            stopFine();pressedControl=-1;favoriteSwipe=null;
             if(!preview&&selected!=null){
                 int hit=hitControl(downX,downY);
-                if(hit>=0&&hit!=3){pressedControl=hit;return true;}
+                if(hit>=0&&hit!=3){pressedControl=hit;if(hit>=4){fineBefore=state.toString();postDelayed(repeatFine,250);}return true;}
                 if(hit==3){before=state.toString();x0=val(selected,"x");y0=val(selected,"y");w0=val(selected,"w");h0=val(selected,"h");drag=true;return true;}
             }
             if(preview){favoriteSwipe=favoriteAt(downX,downY);return true;}
@@ -297,8 +304,9 @@ public final class NativeV11Canvas extends View {
             drag=true;changed();return true;
         }
         if(pressedControl>=0){
-            if(action==MotionEvent.ACTION_CANCEL){pressedControl=-1;pointer=-1;return true;}
-            if(action==MotionEvent.ACTION_UP){int hit=pressedControl;pressedControl=-1;pointer=-1;if(hit==hitControl(e.getX(),e.getY())){if(hit>=4)fineStep(hit-4);else if(containerControls!=null)containerControls.open(hit);}return true;}
+            if(action==MotionEvent.ACTION_CANCEL){stopFine();pressedControl=-1;pointer=-1;return true;}
+            if(action==MotionEvent.ACTION_MOVE&&pressedControl>=4&&hitControl(e.getX(),e.getY())!=pressedControl){stopFine();pressedControl=-1;return true;}
+            if(action==MotionEvent.ACTION_UP){int hit=pressedControl;boolean repeated=fineRepeating;stopFine();pressedControl=-1;pointer=-1;if(hit==hitControl(e.getX(),e.getY())){if(hit>=4){if(!repeated)fineStep(hit-4);}else if(containerControls!=null)containerControls.open(hit);}return true;}
             return true;
         }
         if(action==MotionEvent.ACTION_POINTER_DOWN&&preview){pointer=-1;return true;}
@@ -308,7 +316,12 @@ public final class NativeV11Canvas extends View {
             if(!moved&&resize){if(dragContent)rememberRenderRatio(target,layerRect(rect(selected),target));else rememberContainerRatios(selected);}
             moved=true;dx=dx*100/(dragLayer==null?getWidth():Math.max(1,dragUnitW));dy=dy*100/(dragLayer==null?getHeight():Math.max(1,dragUnitH));
             float minimum=dragContent?3:2;
-            if(resize){float left=edgeX<0?clamp(x0+dx,0,x0+w0-minimum):x0,right=edgeX>0?clamp(x0+w0+dx,x0+minimum,100):x0+w0;float top=edgeY<0?clamp(y0+dy,0,y0+h0-minimum):y0,bottom=edgeY>0?clamp(y0+h0+dy,y0+minimum,100):y0+h0;set(target,"x",left);set(target,"y",top);set(target,"w",right-left);set(target,"h",bottom-top);}
+            if(resize&&dragContent){
+                float left=edgeX<0?clamp(x0+dx,x0+w0-100,x0+w0-minimum):x0,right=edgeX>0?clamp(x0+w0+dx,x0+minimum,x0+100):x0+w0;
+                float top=edgeY<0?clamp(y0+dy,y0+h0-100,y0+h0-minimum):y0,bottom=edgeY>0?clamp(y0+h0+dy,y0+minimum,y0+100):y0+h0;
+                float nw=right-left,nh=bottom-top;set(target,"x",V11ContentPosition.clamp(left,nw));set(target,"y",V11ContentPosition.clamp(top,nh));set(target,"w",nw);set(target,"h",nh);
+            }else if(resize){float left=edgeX<0?clamp(x0+dx,0,x0+w0-minimum):x0,right=edgeX>0?clamp(x0+w0+dx,x0+minimum,100):x0+w0;float top=edgeY<0?clamp(y0+dy,0,y0+h0-minimum):y0,bottom=edgeY>0?clamp(y0+h0+dy,y0+minimum,100):y0+h0;set(target,"x",left);set(target,"y",top);set(target,"w",right-left);set(target,"h",bottom-top);}
+            else if(dragContent){set(target,"x",V11ContentPosition.clamp(x0+dx,w0));set(target,"y",V11ContentPosition.clamp(y0+dy,h0));}
             else{set(target,"x",clamp(x0+dx,0,100-w0));set(target,"y",clamp(y0+dy,0,100-h0));}
             changed();return true;
         }
@@ -372,13 +385,12 @@ public final class NativeV11Canvas extends View {
     public void setLayerString(String k,String value){if(layer()==null)return;snapshot();set(layer(),k,value);changed();}
     public void setLayerNumber(String k,double value){JSONObject l=layer();if(l==null||Double.isNaN(value)||Double.isInfinite(value))return;snapshot();
         if(k.equals("w")||k.equals("h"))rememberRenderRatio(l,layerRect(rect(selected),l));
-        if(k.equals("x"))value=Math.max(0,Math.min(100-l.optDouble("w",100),value));
-        if(k.equals("y"))value=Math.max(0,Math.min(100-l.optDouble("h",100),value));
-        if(k.equals("w"))value=Math.max(3,Math.min(100-l.optDouble("x",0),value));
-        if(k.equals("h"))value=Math.max(3,Math.min(100-l.optDouble("y",0),value));
+        if(k.equals("x"))value=V11ContentPosition.clamp(value,l.optDouble("w",100));
+        if(k.equals("y"))value=V11ContentPosition.clamp(value,l.optDouble("h",100));
+        if(k.equals("w")||k.equals("h"))value=Math.max(3,Math.min(100,value));
         if(k.equals("opacity"))value=Math.max(0,Math.min(1,value));
         if(k.equals("font"))value=Math.max(8,Math.min(100,value));
-        set(l,k,value);set(l,"w",Math.min(l.optDouble("w",100),100-l.optDouble("x",0)));set(l,"h",Math.min(l.optDouble("h",100),100-l.optDouble("y",0)));changed();
+        set(l,k,value);if(k.equals("w"))set(l,"x",V11ContentPosition.clamp(l.optDouble("x",0),value));if(k.equals("h"))set(l,"y",V11ContentPosition.clamp(l.optDouble("y",0),value));changed();
     }
 
     private JSONObject palette(){
