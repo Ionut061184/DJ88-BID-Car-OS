@@ -29,6 +29,10 @@ public final class NativeV11Activity extends Activity {
     private FrameLayout diamondTray;
     private JSONObject diamondModels;
     private String diamondGroup="Principale";
+    private int diamondIntent=0;
+    private JSONObject importShapeDraft;
+    private boolean importShapeCreate;
+    private static final int PICK_SHAPE=7110,PICK_LAYER=7111;
     private int dp(float v){return Math.round(v*getResources().getDisplayMetrics().density);}
     @Override public void onCreate(Bundle state){
         super.onCreate(state);
@@ -161,7 +165,7 @@ public final class NativeV11Activity extends Activity {
             String category=categories.next();
             addRow((category.equals(key)?"✓ ":"")+category,()->showTypes(category));
         }
-        addRow("Diamond",()->{diamondGroup="Principale";showDiamond();});
+        addRow("Diamond",()->{diamondIntent=0;diamondGroup="Principale";showDiamond();});
         addRow("＋ Smart Container",()->showSmartConfig(false));
         JSONArray array=catalog.optJSONArray(key);if(array==null)return;
         LinearLayout cards=openVariantTray();
@@ -244,7 +248,7 @@ public final class NativeV11Activity extends Activity {
         newPanel();addRow("Container standard",()->{scene.add("container",0);closePanel();});
         addRow("＋ Container · Forme BID avansate",()->showShapeEditor(true,NativeV11Shape.defaults()));
         addRow("＋ Smart Container",()->showSmartConfig(false));
-        addRow("Diamond",()->{edge="left";diamondGroup="Principale";showDiamond();refreshArrows();});
+        addRow("Diamond",()->{edge="left";diamondIntent=0;diamondGroup="Principale";showDiamond();refreshArrows();});
         if(scene.hasSelection()){
             addRow("Aplicații instalate",()->showInstalled(true,false));
             addRow("Adresă URL / YouTube",()->showYoutube(true));
@@ -306,7 +310,7 @@ public final class NativeV11Activity extends Activity {
                 float w=getWidth(),h=getHeight(),dw=Math.min(w,h*ratio),dh=dw/ratio;
                 art.draw(c,new RectF((w-dw)/2,(h-dh)/2,(w+dw)/2,(h+dh)/2),key,72,100,true);
             }};
-            addVariantCard(cards,name,image,()->{scene.addDiamond(key,ratio);closePanel();});
+            addVariantCard(cards,name,image,()->{if(diamondIntent==0){scene.addDiamond(key,ratio);closePanel();}else{scene.addDiamondLayer(key,name,diamondIntent==2);diamondIntent=0;edge="right";showLayers();}});
         }
         bringEditorControlsForward();
     }
@@ -314,6 +318,7 @@ public final class NativeV11Activity extends Activity {
         newPanel();addRow("Diamond",null);
         addSlider("Glass",scene.diamondValue("glass",72),"glass");
         addSlider("Rim",scene.diamondValue("rim",100),"rim");
+        addRow("Schimbă modelul",()->{diamondIntent=2;diamondGroup="Toate";edge="left";showDiamond();});
         addRow("OK",this::closePanel);
     }
     private void addSlider(String label,int value,String field){
@@ -341,6 +346,7 @@ public final class NativeV11Activity extends Activity {
         newPanel();addRow("‹",this::showLayers);
         addRow("Text liber",()->{if(replace)scene.replaceLayer("text");else scene.addLayer("text");showLayers();});
         addRow("Container standard",()->{if(replace)scene.replaceLayer("container");else scene.addLayer("container");showLayers();});
+        addRow("Diamond",()->{diamondIntent=replace?2:1;diamondGroup="Toate";edge="left";showDiamond();});
         addRow("Alte tipuri — încă neportate ca straturi",null);
     }
     private void showGroupStrip(){
@@ -369,6 +375,8 @@ public final class NativeV11Activity extends Activity {
         }
         addRow("Font",()->new android.app.AlertDialog.Builder(this).setTitle("Font").setItems(new String[]{"system-ui","serif","monospace","sans-serif"},(d,i)->{scene.setLayerString("fontFamily",new String[]{"sans-serif","serif","monospace","sans-serif"}[i]);showLayerProperties();}).show());
         if(scene.isDiamond())addRow("Diamond · Proprietăți",this::showDiamondProperties);
+        addRow("Imagine originală / iconiță",()->pickImage(PICK_LAYER));
+        addRow("Elimină imaginea stratului",()->{scene.clearLayerImage();showLayerProperties();});
         addRow("Activare grup la eveniment · "+scene.groupEvent(),()->showEvents(true));
         addRow("Show the widget when · "+scene.layerString("show","none"),()->showEvents(false));
         addRow("Choose what to launch · "+scene.layerString("action","Empty"),this::showActions);
@@ -573,12 +581,12 @@ public final class NativeV11Activity extends Activity {
     private static void shapePut(JSONObject o,String k,Object v){try{o.put(k,v);}catch(JSONException e){throw new IllegalStateException(e);}}
     private void showShapeEditor(boolean create,JSONObject draft){
         newPanel();addRow("Forme BID · avansat",null);
-        View sample=new View(this){@Override protected void onDraw(Canvas c){RectF r=new RectF(dp(6),dp(6),getWidth()-dp(6),getHeight()-dp(6));Path path=NativeV11Shape.outline(r,draft);NativeV11Shape.surface(c,r,draft,path,getResources().getDisplayMetrics().density);NativeV11Shape.stroke(c,draft,path,getResources().getDisplayMetrics().density);}};
+        View sample=new View(this){@Override protected void onDraw(Canvas c){RectF r=new RectF(dp(6),dp(6),getWidth()-dp(6),getHeight()-dp(6));Path path=NativeV11Shape.outline(r,draft);NativeV11Shape.surface(c,r,draft,path,getResources().getDisplayMetrics().density);if(draft.optString("fill").equals("image")){c.save();c.clipPath(path);scene.imageStore().draw(c,r,draft.optString("imageKey"),draft.optString("fit","contain"),Math.round(draft.optInt("alpha",100)*2.55f));c.restore();}NativeV11Shape.stroke(c,draft,path,getResources().getDisplayMetrics().density);}};
         rows.addView(sample,new LinearLayout.LayoutParams(-1,dp(80)));
         String[] ids={"rect","square","round","soft","pill","left","right","top","bottom","custom"};
         String[] labels={"Dreptunghi","Pătrat","Cerc / oval","Colțuri rotunjite","Capsulă","Semirotund stânga","Semirotund dreapta","Semirotund sus","Semirotund jos","Colțuri individuale"};
         addRow("Formă · "+draft.optString("preset"),()->new android.app.AlertDialog.Builder(this).setTitle("Formă").setItems(labels,(dlg,n)->{shapePut(draft,"preset",ids[n]);showShapeEditor(create,draft);}).show());
-        String[] fills={"transparent","solid","gradient"},fillNames={"Transparent","Culoare","Gradient"};
+        String[] fills={"transparent","solid","gradient","image"},fillNames={"Transparent","Culoare","Gradient","Imagine"};
         addRow("Umplere · "+draft.optString("fill"),()->new android.app.AlertDialog.Builder(this).setTitle("Umplere").setItems(fillNames,(dlg,n)->{shapePut(draft,"fill",fills[n]);showShapeEditor(create,draft);}).show());
         for(String key:new String[]{"color","color2","stroke"}){
             String label=key.equals("color")?"Culoare fundal":key.equals("color2")?"Culoare gradient":"Culoare contur";
@@ -596,14 +604,34 @@ public final class NativeV11Activity extends Activity {
         for(String key:new String[]{"clip","shadow"}){
             CheckBox check=new CheckBox(this);check.setText(key.equals("clip")?"Decupează conținutul după formă":"Umbră");check.setTextColor(Color.WHITE);check.setChecked(draft.optBoolean(key));rows.addView(check);check.setOnCheckedChangeListener((v,on)->{shapePut(draft,key,on);sample.invalidate();});
         }
-        addRow("Importă imagine originală · neportat",null);
+        addRow("Importă imagine originală",()->{importShapeDraft=draft;importShapeCreate=create;pickImage(PICK_SHAPE);});
+        if(draft.optString("fill").equals("image")){
+            String[] fits={"contain","cover"};
+            addRow("Încadrare · "+draft.optString("fit","contain"),()->new android.app.AlertDialog.Builder(this).setTitle("Încadrare fără deformare").setItems(fits,(dlg,n)->{shapePut(draft,"fit",fits[n]);showShapeEditor(create,draft);}).show());
+        }
         addRow("Revino la setările inițiale",()->showShapeEditor(create,create?NativeV11Shape.defaults():scene.shapeDraft()));
         addRow("Cancel",this::closePanel);
-        addRow(create?"Creează container":"Aplică forma",()->{scene.applyShape(draft,create);closePanel();});
+        addRow(create?"Creează container":"Aplică forma",()->{if(draft.optString("fill").equals("image")&&draft.optString("imageKey").isEmpty()){notice("Alege întâi imaginea.");return;}scene.applyShape(draft,create);closePanel();});
     }
     private void shapeSlider(String label,int max,int value,java.util.function.IntConsumer setter){
         TextView title=new TextView(this);title.setTextColor(Color.WHITE);title.setText(label+" · "+value);rows.addView(title);
         SeekBar slider=new SeekBar(this);slider.setMax(max);slider.setProgress(value);rows.addView(slider);
         slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onStartTrackingTouch(SeekBar s){}public void onStopTrackingTouch(SeekBar s){}public void onProgressChanged(SeekBar s,int p,boolean user){if(user){setter.accept(p);title.setText(label+" · "+p);}}});
+    }
+
+    private void pickImage(int request){
+        try{android.content.Intent intent=new android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT).setType("image/*").addCategory(android.content.Intent.CATEGORY_OPENABLE);
+            intent.putExtra(android.content.Intent.EXTRA_MIME_TYPES,new String[]{"image/png","image/jpeg","image/gif","image/webp","image/bmp"});startActivityForResult(intent,request);
+        }catch(RuntimeException ex){notice("Selector de imagini indisponibil.");}
+    }
+    @Override protected void onActivityResult(int request,int result,android.content.Intent data){
+        super.onActivityResult(request,result,data);
+        if(request!=PICK_LAYER&&request!=PICK_SHAPE)return;
+        if(result!=RESULT_OK||data==null||data.getData()==null){importShapeDraft=null;return;}
+        try{
+            String key=scene.imageStore().importImage(data.getData());
+            if(request==PICK_SHAPE&&importShapeDraft!=null){JSONObject draft=importShapeDraft;importShapeDraft=null;shapePut(draft,"imageKey",key);shapePut(draft,"fill","image");shapePut(draft,"fit","contain");showShapeEditor(importShapeCreate,draft);}
+            else if(request==PICK_LAYER&&scene.hasSelection()){scene.assignLayerImage(key);showLayerProperties();}
+        }catch(Exception ex){notice("Import nereușit: "+ex.getMessage());importShapeDraft=null;}
     }
 }
