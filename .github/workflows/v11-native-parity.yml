@@ -1,10 +1,14 @@
 name: V11 native parity (test only)
 on:
   workflow_dispatch:
+  push:
+    branches: ['build-v11-4a885e6-once']
+    paths: ['.github/workflows/v11-native-parity.yml']
 permissions:
   contents: read
 jobs:
   native-test:
+    if: github.event_name == 'workflow_dispatch' || github.event.before == '4a885e6e37f5ed10a1bedaf05502426ec705c2ae'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -59,9 +63,9 @@ jobs:
               for name,expected in manifest.items():
                   assert hashlib.sha256(apk.read("assets/v11_native/"+name)).hexdigest()==expected,name
           PY
-          cp "$APK" dist/DJ88-V11-native-stage7-TEST.apk
+          cp "$APK" dist/DJ88-V11-cumulative-4a885e6-TEST.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: V11-native-stage7-TEST-not-final
+          name: DJ88-V11-cumulative-4a885e6-TEST
           path: dist/*
           if-no-files-found: error
