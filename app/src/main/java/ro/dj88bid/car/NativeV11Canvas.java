@@ -458,8 +458,13 @@ public final class NativeV11Canvas extends View {
         }
     }
 
+    private final NativeV11VehicleState vehicleState=new NativeV11VehicleState();
+    // Only an authenticated, verified local OEM adapter may call this entry point.
+    void observeVehicleState(int knownMask,int openMask){vehicleState.observe(knownMask,openMask,android.os.SystemClock.elapsedRealtime());postInvalidate();}
+    void clearVehicleState(){vehicleState.clear();postInvalidate();}
     private boolean eventMatches(String event){
         if(event.equals("none"))return true;
+        if(NativeV11VehicleState.isEvent(event))return vehicleState.matches(event,android.os.SystemClock.elapsedRealtime());
         int mode=getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK;
         if(event.equals("night"))return mode==android.content.res.Configuration.UI_MODE_NIGHT_YES;
         if(event.equals("day"))return mode==android.content.res.Configuration.UI_MODE_NIGHT_NO;
