@@ -65,6 +65,24 @@ public class NativeV11SmokeTest {
                     NativeV11Canvas s=scene(root);assertNotNull("Native editor view",s);
                     assertTrue(s.getWidth()>0&&s.getHeight()>0);
                     s.reset();assertEquals(0,boxes(s).length());capture(activity,"v11-clean.png");
+                    // Reproduce the reported Play widget at 100%: all four directions must work.
+                    s.add("p_play",0);
+                    capture(activity,"v11-play-before.png");
+                    Field arrowsField=NativeV11Canvas.class.getDeclaredField("fineButtons");arrowsField.setAccessible(true);
+                    RectF[] arrows=(RectF[])arrowsField.get(s);
+                    double bw0=box(s).getDouble("w"),bh0=box(s).getDouble("h");
+                    for(int i:new int[]{4,0,5,1}){
+                        RectF arrow=arrows[i];assertFalse("Fine arrow exists",arrow.isEmpty());
+                        double x=s.layerNumber("x",0),y=s.layerNumber("y",0);
+                        touch(s,arrow.centerX(),arrow.centerY(),arrow.centerX(),arrow.centerY());
+                        double dx=(s.layerNumber("x",0)-x)*s.getWidth()*bw0/10000,dy=(s.layerNumber("y",0)-y)*s.getHeight()*bh0/10000;
+                        assertEquals(i==4?1:i==5?-1:0,dx,.05);assertEquals(i==0?-1:i==1?1:0,dy,.05);
+                        assertEquals(100,s.layerNumber("w",0),.001);assertEquals(100,s.layerNumber("h",0),.001);
+                        assertEquals(bw0,box(s).getDouble("w"),.001);assertEquals(bh0,box(s).getDouble("h"),.001);
+                    }
+                    RectF arrow=arrows[4];for(int n=0;n<20;n++)touch(s,arrow.centerX(),arrow.centerY(),arrow.centerX(),arrow.centerY());
+                    capture(activity,"v11-play-after.png");
+                    s.reset();
                     s.add("o_favorite",0);assertTrue(s.hasSelection());assertEquals(1,boxes(s).length());
                     assertTrue(s.addFavorite("com.android.settings/com.android.settings.Settings","Settings"));
                     assertTrue(s.addFavorite("test.example/test.example.Sample","Example"));
