@@ -153,10 +153,61 @@ public final class NativeV11Canvas extends View {
             if(composited)c.restore();
             if(b==selected&&!preview){p.setColor(0xff65eaff);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(dp(1));for(float x:new float[]{r.left,r.right})for(float y:new float[]{r.top,r.bottom})c.drawCircle(x,y,dp(3.5f),p);p.setStyle(Paint.Style.FILL);}
         }
+        drawContainerControls(c);
         animations.endFrame();
     }
     private static float clamp(float x,float min,float max){return Math.max(min,Math.min(max,x));}
     private int edgeX,edgeY;
+    interface ContainerControls { void open(int action); }
+    private ContainerControls containerControls;
+    void setContainerControls(ContainerControls callback){containerControls=callback;}
+    private final Paint controlPaint=new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final RectF[] contextButtons={new RectF(),new RectF(),new RectF(),new RectF()};
+    private final RectF[] fineButtons={new RectF(),new RectF(),new RectF(),new RectF(),new RectF(),new RectF(),new RectF(),new RectF()};
+    private int pressedControl=-1;
+    private void controlRects(){
+        if(selected==null||preview)return;
+        RectF r=rect(selected);float w=getWidth(),h=getHeight(),d=Math.max(16,Math.min(dp(64),h*.08f)),gap=d*.12f,pad=d*.12f;
+        boolean horizontal=val(selected,"x")+val(selected,"w")>82||val(selected,"y")>35;
+        float tw=horizontal?4*d+3*gap:d,th=horizontal?d:4*d+3*gap;
+        float x=horizontal?r.left:r.right+gap+pad,y=horizontal?(val(selected,"y")<19?r.bottom+pad:r.top-th-pad):r.top+r.height()*.04f;
+        x=clamp(x,pad,Math.max(pad,w-tw-pad));y=clamp(y,pad,Math.max(pad,h-th-pad));
+        for(int i=0;i<4;i++){float l=x+(horizontal?i*(d+gap):0),t=y+(horizontal?0:i*(d+gap));contextButtons[i].set(l,t,l+d,t+d);}
+        float cx=w/2,cy=h/2,left=pad,right=w-pad-d,top=h*.20f,bottom=h-d-pad;
+        for(int i=0;i<2;i++){
+            float xx=cx-d-gap/2+i*(d+gap);
+            fineButtons[i].set(xx,top,xx+d,top+d);fineButtons[i+2].set(xx,bottom,xx+d,bottom+d);
+            float yy=cy-d-gap/2+i*(d+gap);
+            fineButtons[i+4].set(left,yy,left+d,yy+d);fineButtons[i+6].set(right,yy,right+d,yy+d);
+        }
+    }
+    private void drawControl(Canvas canvas,RectF r,String glyph,int color){
+        Paint q=controlPaint;float radius=r.width()/2;
+        q.setStyle(Paint.Style.FILL);q.setColor(0xff101c28);canvas.drawCircle(r.centerX(),r.centerY(),radius,q);
+        q.setStyle(Paint.Style.STROKE);q.setStrokeWidth(Math.max(1,r.width()*.055f));q.setColor(0xff80b9ce);canvas.drawCircle(r.centerX(),r.centerY(),radius-q.getStrokeWidth()/2,q);
+        q.setStyle(Paint.Style.FILL);q.setColor(color);q.setTypeface(Typeface.DEFAULT);q.setTextAlign(Paint.Align.CENTER);q.setTextSize(r.height()*.62f);canvas.drawText(glyph,r.centerX(),r.centerY()-(q.ascent()+q.descent())/2,q);
+    }
+    private void drawContainerControls(Canvas canvas){
+        if(selected==null||preview)return;controlRects();
+        RectF background=new RectF(contextButtons[0]);background.union(contextButtons[3]);background.inset(-contextButtons[0].width()*.12f,-contextButtons[0].width()*.12f);
+        Paint q=controlPaint;q.setStyle(Paint.Style.FILL);q.setColor(0xf0101c28);canvas.drawRoundRect(background,contextButtons[0].width()/2,contextButtons[0].width()/2,q);
+        q.setStyle(Paint.Style.STROKE);q.setColor(0xffbca58b);q.setStrokeWidth(Math.max(1,contextButtons[0].width()*.045f));canvas.drawRoundRect(background,contextButtons[0].width()/2,contextButtons[0].width()/2,q);
+        String[] glyph={"⚙","▣","◧","✥"};
+        for(int i=0;i<4;i++)drawControl(canvas,contextButtons[i],glyph[i],i==1?0xffff5348:Color.WHITE);
+        String[] arrows={"↑","↓","↓","↑","→","←","←","→"};
+        for(int i=0;i<8;i++)drawControl(canvas,fineButtons[i],arrows[i],Color.WHITE);
+        RectF r=rect(selected);q.setColor(0xff65eaff);q.setStyle(Paint.Style.FILL);q.setTextAlign(Paint.Align.CENTER);q.setTextSize(dp(18));
+        for(int i=0;i<4;i++){float x=i<2?r.centerX():i==2?r.left:r.right,y=i==0?r.top-dp(6):i==1?r.bottom+dp(6):r.centerY();canvas.drawText(new String[]{"⌃","⌄","‹","›"}[i],x,y-(q.ascent()+q.descent())/2,q);}
+    }
+    private int hitControl(float x,float y){if(selected==null||preview)return -1;controlRects();for(int i=0;i<4;i++)if(contextButtons[i].contains(x,y))return i;for(int i=0;i<8;i++)if(fineButtons[i].contains(x,y))return i+4;return -1;}
+    private void fineStep(int i){
+        if(selected==null)return;snapshot();float x=val(selected,"x"),y=val(selected,"y"),w=val(selected,"w"),h=val(selected,"h");
+        if(i==0||i==1){float bottom=y+h;y=clamp(y+(i==0?-1:1),0,bottom-2);h=bottom-y;}
+        else if(i==2||i==3)h=clamp(h+(i==2?1:-1),2,100-y);
+        else if(i==4||i==5){float right=x+w;x=clamp(x+(i==4?1:-1),0,right-2);w=right-x;}
+        else w=clamp(w+(i==6?-1:1),2,100-x);
+        set(selected,"x",x);set(selected,"y",y);set(selected,"w",w);set(selected,"h",h);changed();
+    }
     private final java.util.WeakHashMap<JSONObject,Integer> favoritePages=new java.util.WeakHashMap<>();
     private JSONObject favoriteSwipe;
     private RectF favoriteSwipeRect;
@@ -188,15 +239,27 @@ public final class NativeV11Canvas extends View {
         int action=e.getActionMasked();
         if(action==MotionEvent.ACTION_DOWN){
             pointer=e.getPointerId(0);downX=e.getX();downY=e.getY();drag=false;resize=false;moved=false;edgeX=edgeY=0;
-            favoriteSwipe=null;
+            pressedControl=-1;favoriteSwipe=null;
+            if(!preview&&selected!=null){
+                int hit=hitControl(downX,downY);
+                if(hit>=0&&hit!=3){pressedControl=hit;return true;}
+                if(hit==3){before=state.toString();x0=val(selected,"x");y0=val(selected,"y");w0=val(selected,"w");h0=val(selected,"h");drag=true;return true;}
+            }
             if(preview){favoriteSwipe=favoriteAt(downX,downY);return true;}
             if(selected!=null){RectF r=rect(selected);float d=dp(24);
                 edgeX=Math.abs(downX-r.left)<=d?-1:Math.abs(downX-r.right)<=d?1:0;edgeY=Math.abs(downY-r.top)<=d?-1:Math.abs(downY-r.bottom)<=d?1:0;
-                resize=edgeX!=0&&edgeY!=0;
+                if(downY<r.top-d||downY>r.bottom+d)edgeX=0;
+                if(downX<r.left-d||downX>r.right+d)edgeY=0;
+                resize=edgeX!=0||edgeY!=0;
             }
             if(!resize){selected=null;layerIndex=0;for(int i=boxes().length()-1;i>=0;i--){JSONObject b=boxes().optJSONObject(i);if(rect(b).contains(downX,downY)){selected=b;break;}}}
             if(selected==null){outside.run();changed();return true;}
             before=state.toString();x0=val(selected,"x");y0=val(selected,"y");w0=val(selected,"w");h0=val(selected,"h");drag=true;changed();return true;
+        }
+        if(pressedControl>=0){
+            if(action==MotionEvent.ACTION_CANCEL){pressedControl=-1;pointer=-1;return true;}
+            if(action==MotionEvent.ACTION_UP){int hit=pressedControl;pressedControl=-1;pointer=-1;if(hit==hitControl(e.getX(),e.getY())){if(hit>=4)fineStep(hit-4);else if(containerControls!=null)containerControls.open(hit);}return true;}
+            return true;
         }
         if(action==MotionEvent.ACTION_POINTER_DOWN&&preview){pointer=-1;return true;}
         if(action==MotionEvent.ACTION_MOVE&&drag&&selected!=null){
