@@ -35,6 +35,12 @@ class MainActivity : Activity() {
     private lateinit var adaptiveDisplay: BidAdaptiveDisplay
     private var permissionRequestInProgress = false
     private var pageReady = false
+    // Main launcher only. No raw CAN mapping is presumed.
+    private val vehicleVisualState = NativeV11VehicleState()
+    internal fun observeVerifiedVehicleState(knownMask: Int, openMask: Int) {
+        vehicleVisualState.observe(knownMask, openMask, android.os.SystemClock.elapsedRealtime())
+    }
+    internal fun clearVerifiedVehicleState() { vehicleVisualState.clear() }
     private fun permissionGranted(permission: String): Boolean =
         checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
     private fun hasLocation(): Boolean =
@@ -109,6 +115,7 @@ class MainActivity : Activity() {
     }
 
     override fun onPause() {
+        clearVerifiedVehicleState()
         if (::mapWidget.isInitialized) mapWidget.stop()
         if (::osmTiles.isInitialized) osmTiles.stop()
         if (::googleMap.isInitialized) googleMap.stop()
@@ -493,6 +500,28 @@ class MainActivity : Activity() {
         }
 
     inner class Bridge {
+        // Read-only WebView bridge. There is deliberately no JavaScript setter.
+        @JavascriptInterface
+        fun vehicleVisualSnapshot(): String {
+            val now = android.os.SystemClock.elapsedRealtime()
+            return JSONObject().apply {
+                for (i in NativeV11VehicleState.PARTS.indices) {
+                    val value = vehicleVisualState.get(i, now)
+                    put(NativeV11VehicleState.PARTS[i], when(value) { 1 -> "open"; 0 -> "closed"; else -> "unknown" })
+                }
+            }.toString()
+        }
+
+        @JavascriptInterface
+        fun vehicleVisualPack(): String {
+            // Absent pack => retain current launcher artwork unmodified.
+            return try {
+                assets.open("vehicle_layers/manifest.json").bufferedReader().use {
+                    val text = it.readText()
+                    if (text.length <= 32768) text else ""
+                }
+            } catch (_: Exception) { "" }
+        }
         @JavascriptInterface
         fun openNativeV11Editor() = runOnUiThread {
             if (webView.url == "file:///android_asset/index.html")
