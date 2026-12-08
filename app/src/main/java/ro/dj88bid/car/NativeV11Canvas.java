@@ -141,7 +141,8 @@ public final class NativeV11Canvas extends View {
             JSONArray layers=activeLayers(b);
             for(int li=0;li<layers.length();li++){JSONObject l=layers.optJSONObject(li);if(l==null)continue;String show=l.optString("show","none");if(preview&&!eventMatches(show))continue;RectF lr=layerRect(r,l);if(lr.isEmpty()||lr.right<0||lr.bottom<0||lr.left>getWidth()||lr.top>getHeight())continue;int alpha=Math.max(0,Math.min(255,Math.round((float)l.optDouble("opacity",1)*255)));if(alpha==0)continue;if(alpha==255){c.save();c.clipRect(lr);}else c.saveLayerAlpha(lr,alpha);
             // Draw the same source artwork in its original layout coordinate system, then independently scale X and Y.
-            double reference=l.optDouble("renderRatio",lr.width()/lr.height());
+            RectF requested=requestedLayerRect(r,l);
+            double reference=l.optDouble("renderRatio",requested.width()/Math.max(.001f,requested.height()));
             if(!l.optString("resizeMode","stretch").equals("proportional")&&!isFavorite(l)&&Double.isFinite(reference)&&reference>=.05&&reference<=20){
                 float virtualWidth=(float)(lr.height()*reference);
                 if(virtualWidth>0&&Math.abs(virtualWidth-lr.width())>.01f){RectF virtual=new RectF(0,0,virtualWidth,lr.height());c.translate(lr.left,lr.top);c.scale(lr.width()/virtualWidth,1);lr=virtual;}
@@ -174,7 +175,7 @@ public final class NativeV11Canvas extends View {
     public void toggleContentEditing(){if(selected==null||contentTarget()==null)return;editContent=!editContent;changed();}
     private RectF editRect(){JSONObject l=contentTarget();return editContent&&l!=null?layerRect(rect(selected),l):rect(selected);}
     private void rememberRenderRatio(JSONObject l,RectF old){if(l!=null&&!l.has("renderRatio")&&old.width()>0&&old.height()>0)set(l,"renderRatio",Math.max(.05,Math.min(20,old.width()/old.height())));}
-    private void rememberContainerRatios(JSONObject b){RectF old=rect(b);JSONArray gs=groups(b);for(int g=0;g<gs.length();g++){JSONArray ls=gs.optJSONObject(g).optJSONArray("layers");for(int i=0;i<ls.length();i++){JSONObject l=ls.optJSONObject(i);if(l!=null)rememberRenderRatio(l,layerRect(old,l));}}}
+    private void rememberContainerRatios(JSONObject b){RectF old=rect(b);JSONArray gs=groups(b);for(int g=0;g<gs.length();g++){JSONArray ls=gs.optJSONObject(g).optJSONArray("layers");for(int i=0;i<ls.length();i++){JSONObject l=ls.optJSONObject(i);if(l!=null)rememberRenderRatio(l,requestedLayerRect(old,l));}}}
     private void moveLayerPixels(int dx,int dy){
         JSONObject l=contentTarget();if(l==null)return;RectF r=rect(selected);if(r.width()<=0||r.height()<=0)return;
         double x=l.optDouble("x",0),y=l.optDouble("y",0),w=l.optDouble("w",100),h=l.optDouble("h",100);
@@ -316,7 +317,7 @@ public final class NativeV11Canvas extends View {
         if(action==MotionEvent.ACTION_MOVE&&drag&&selected!=null){
             int i=e.findPointerIndex(pointer);if(i<0)return true;float dx=e.getX(i)-downX,dy=e.getY(i)-downY;if(!moved&&Math.hypot(dx,dy)<dp(3))return true;
             JSONObject target=dragLayer==null?selected:dragLayer;
-            if(!moved&&resize){if(dragContent)rememberRenderRatio(target,layerRect(rect(selected),target));else rememberContainerRatios(selected);}
+            if(!moved&&resize){if(dragContent)rememberRenderRatio(target,requestedLayerRect(rect(selected),target));else rememberContainerRatios(selected);}
             moved=true;dx=dx*100/(dragLayer==null?getWidth():Math.max(1,dragUnitW));dy=dy*100/(dragLayer==null?getHeight():Math.max(1,dragUnitH));
             float minimum=dragContent?3:2;
             if(resize&&dragContent){
@@ -364,7 +365,17 @@ public final class NativeV11Canvas extends View {
         return activeGroup(b).optJSONArray("layers");
     }
     private JSONObject layer(){if(selected==null)return null;return activeLayers(selected).optJSONObject(layerIndex);}
-    private RectF layerRect(RectF r,JSONObject l){float x=(float)l.optDouble("x",0),y=(float)l.optDouble("y",0),w=(float)l.optDouble("w",100),h=(float)l.optDouble("h",100);return new RectF(r.left+r.width()*x/100,r.top+r.height()*y/100,r.left+r.width()*(x+w)/100,r.top+r.height()*(y+h)/100);}
+    private RectF requestedLayerRect(RectF r,JSONObject l){
+        float x=(float)l.optDouble("x",0),y=(float)l.optDouble("y",0),w=(float)l.optDouble("w",100),h=(float)l.optDouble("h",100);
+        return new RectF(r.left+r.width()*x/100,r.top+r.height()*y/100,r.left+r.width()*(x+w)/100,r.top+r.height()*(y+h)/100);
+    }
+    RectF layerRect(RectF r,JSONObject l){
+        double x=l.optDouble("x",0),y=l.optDouble("y",0),w=l.optDouble("w",100),h=l.optDouble("h",100);
+        return new RectF(r.left+r.width()*(float)V11ContentPosition.fitStart(x,w)/100,
+            r.top+r.height()*(float)V11ContentPosition.fitStart(y,h)/100,
+            r.left+r.width()*(float)V11ContentPosition.fitEnd(x,w)/100,
+            r.top+r.height()*(float)V11ContentPosition.fitEnd(y,h)/100);
+    }
     public int groupCount(){return selected==null?0:groups(selected).length();}
     public int activeGroupIndex(){return selected==null?0:selected.optInt("active");}
     public String groupName(int i){return groups(selected).optJSONObject(i).optString("name","Grup");}
@@ -387,7 +398,7 @@ public final class NativeV11Canvas extends View {
     public double layerNumber(String k,double fallback){JSONObject l=layer();return l==null?fallback:l.optDouble(k,fallback);}
     public void setLayerString(String k,String value){if(layer()==null)return;snapshot();set(layer(),k,value);changed();}
     public void setLayerNumber(String k,double value){JSONObject l=layer();if(l==null||Double.isNaN(value)||Double.isInfinite(value))return;snapshot();
-        if(k.equals("w")||k.equals("h"))rememberRenderRatio(l,layerRect(rect(selected),l));
+        if(k.equals("w")||k.equals("h"))rememberRenderRatio(l,requestedLayerRect(rect(selected),l));
         if(k.equals("x"))value=V11ContentPosition.clamp(value,l.optDouble("w",100));
         if(k.equals("y"))value=V11ContentPosition.clamp(value,l.optDouble("h",100));
         if(k.equals("w")||k.equals("h"))value=Math.max(3,Math.min(100,value));
