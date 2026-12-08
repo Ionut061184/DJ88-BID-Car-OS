@@ -151,7 +151,9 @@ public final class NativeV11Activity extends Activity {
         addRow("Numai Text liber este implementat în acest lot; celelalte variante sunt inventariate.",null);
     }
     private void showMainMenu(){
-        newPanel();addRow("Ecran complet / Ieșire fullscreen",()->{full=!full;applyFullscreen();closePanel();});
+        newPanel();
+        addRow("↩ Înapoi la interfața navigației",this::returnToNavigation);
+        addRow("Ecran complet / Ieșire fullscreen",()->{full=!full;applyFullscreen();closePanel();});
         addRow("Catalog widgeturi",()->{closePanel();edge="left";showCategories();refreshArrows();});
         addRow("Straturi și grupuri",()->{closePanel();edge="right";showProperties();refreshArrows();});
         addRow("＋ Smart Container",()->showSmartConfig(false));
@@ -164,7 +166,10 @@ public final class NativeV11Activity extends Activity {
         addRow("Previzualizare",()->{scene.togglePreview();closePanel();});
         addRow("Recuperează tema anterioară",()->confirm("Recuperezi tema anterioară în editor?",()->{scene.recover();closePanel();}));
         addRow("Deschidere curată",()->confirm("Creezi o temă goală? Tema salvată nu se șterge.",()->{scene.reset();closePanel();}));
-        addRow("Ieșire din Edit Theme",this::finish);
+    }
+    private void returnToNavigation(){
+        closePanel();
+        finish(); // Return to the existing BID MainActivity, not the Android HOME screen.
     }
     private void confirm(String text,Runnable action){
         new android.app.AlertDialog.Builder(this).setMessage(text).setNegativeButton("Cancel",null).setPositiveButton("OK",(d,w)->action.run()).show();
