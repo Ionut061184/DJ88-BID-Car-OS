@@ -19,6 +19,7 @@ final class NativeV11Instruments {
  private V11SystemSnapshot sys;
  private Bitmap cover;
  private String lastTrack="";
+ private long nextCoverRetry;
  private long songEventUntil;
  private long stableSince=-1;
  private final Paint p=new Paint(3);
@@ -32,11 +33,11 @@ final class NativeV11Instruments {
   playback=media.snapshot();sys=system.snapshot();
   String track=playback.available?playback.artist+"\n"+playback.title:"";
   if(!lastTrack.isEmpty()&&!track.isEmpty()&&!track.equals(lastTrack))songEventUntil=android.os.SystemClock.elapsedRealtime()+3000;
-  if(!track.equals(lastTrack))cover=playback.available?media.cover():null;
+  long now=android.os.SystemClock.elapsedRealtime();if(!track.equals(lastTrack)||(cover==null&&playback.available&&now>=nextCoverRetry)){cover=playback.available?media.cover():null;nextCoverRetry=now+10000;}
   lastTrack=track;
  }
- void suspend(){playback=V11MediaSnapshot.unavailable(false);cover=null;lastTrack="";songEventUntil=0;}
- void choosePlayer(String pkg){media.choosePackage(pkg);lastTrack="";cover=null;poll();}
+ void suspend(){setFix(null);playback=V11MediaSnapshot.unavailable(false);cover=null;lastTrack="";nextCoverRetry=0;songEventUntil=0;}
+ void choosePlayer(String pkg){media.choosePackage(pkg);lastTrack="";nextCoverRetry=0;cover=null;poll();}
  List<String> players(){return media.playerPackages();}
  String activePlayer(){return media.activePackage();}
  boolean songChanged(){return playback.available&&android.os.SystemClock.elapsedRealtime()<songEventUntil;}
@@ -45,8 +46,9 @@ final class NativeV11Instruments {
  static boolean clickable(String id){return Arrays.asList("p_prew","p_play","p_next","p_progress","p_vol_min","p_vol_max","p_player","a_bluetooth","a_wi_fi","a_light").contains(id);}
 
  void setFix(Location l){fix=l;if(l==null)trip.invalidateFix();else trip.accept(l.getElapsedRealtimeNanos()/1000000L,l.getSpeed());if(l==null||l.getSpeed()>.3f)stableSince=-1;else if(stableSince<0)stableSince=android.os.SystemClock.elapsedRealtime();}
- boolean moving(){return fix!=null&&fix.getSpeed()>1f;}
- boolean stationary(){return fix!=null&&stableSince>=0&&android.os.SystemClock.elapsedRealtime()-stableSince>=3000;}
+ private boolean freshFix(){if(fix==null)return false;long age=android.os.SystemClock.elapsedRealtimeNanos()-fix.getElapsedRealtimeNanos();return age>=0&&age<=4000000000L;}
+ boolean moving(){return freshFix()&&fix.getSpeed()>1f;}
+ boolean stationary(){return freshFix()&&fix.getSpeed()<=.3f&&stableSince>=0&&android.os.SystemClock.elapsedRealtime()-stableSince>=3000;}
  private JSONObject read(String name){try(InputStream in=ctx.getAssets().open("v11_native/"+name)){ByteArrayOutputStream o=new ByteArrayOutputStream();byte[] b=new byte[4096];int n;while((n=in.read(b))!=-1)o.write(b,0,n);return new JSONObject(new String(o.toByteArray(),StandardCharsets.UTF_8));}catch(Exception e){return new JSONObject();}}
  private Bitmap bitmap(String key){String name=index.optString(key);if(name.isEmpty()&&key.startsWith("icons/"))name=originals.optString("CLP11/"+key.substring(6));return cache.asset(ctx,name);}
  private JSONArray sourceImages(String id,int theme,int v){JSONObject l=layouts.optJSONObject(theme+":"+id+":"+v);return l==null?null:l.optJSONArray("images");}
@@ -65,6 +67,7 @@ final class NativeV11Instruments {
  private void image(Canvas c,RectF r,String key,float angle){Bitmap b=bitmap(key);if(b==null)return;float scale=Math.min(r.width()/b.getWidth(),r.height()/b.getHeight());float w=b.getWidth()*scale,h=b.getHeight()*scale;RectF dst=new RectF(r.centerX()-w/2,r.centerY()-h/2,r.centerX()+w/2,r.centerY()+h/2);c.save();c.rotate(angle,r.centerX(),r.centerY());p.setColor(Color.WHITE);p.setAlpha(255);c.drawBitmap(b,null,dst,p);c.restore();}
  private void text(Canvas c,RectF r,String t,int color,float size){p.setColor(color);p.setStyle(Paint.Style.FILL);p.setTypeface(Typeface.DEFAULT);p.setTextAlign(Paint.Align.CENTER);p.setTextSize(Math.max(8,r.height()*size));while(p.measureText(t)>r.width()*.96f&&p.getTextSize()>8)p.setTextSize(p.getTextSize()-1);c.drawText(t,r.centerX(),r.centerY()-(p.ascent()+p.descent())/2,p);}
  void draw(Canvas c,RectF r,String id,int theme,int v,int color){
+ if(fix!=null&&!freshFix())setFix(null);
  if(r.width()<1||r.height()<1)return;c.save();c.clipRect(r);Calendar now=Calendar.getInstance();float kmh=fix==null?Float.NaN:fix.getSpeed()*3.6f;
  switch(id){
  case "p_prew":case "p_play":case "p_next":case "p_vol_min":case "p_vol_max":{

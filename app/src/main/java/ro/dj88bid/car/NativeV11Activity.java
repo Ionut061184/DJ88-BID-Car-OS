@@ -122,7 +122,7 @@ public final class NativeV11Activity extends Activity {
     @Override public void onWindowFocusChanged(boolean f){super.onWindowFocusChanged(f);if(f)applyFullscreen();}
     @Override public void onBackPressed(){if(panel!=null)closePanel();else super.onBackPressed();}
     private void closePanel(){if(panel!=null){root.removeView(panel);panel=null;}closeDiamondTray();edge="";refreshArrows();}
-    private void refreshArrows(){for(String n:new String[]{"left","right","bottom"})controls.get(n).invalidate();}
+    private void refreshArrows(){for(String n:new String[]{"left","right","bottom"}){View v=controls.get(n);if(v!=null)v.invalidate();}}
     private void toggle(String name){if(edge.equals(name)){closePanel();return;}closePanel();edge=name;
         if(name.equals("left"))showCategories();
         else if(name.equals("top"))showMainMenu();

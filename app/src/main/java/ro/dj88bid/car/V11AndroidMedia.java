@@ -29,14 +29,14 @@ public final class V11AndroidMedia {
     }
     public List<String> playerPackages(){try{java.util.LinkedHashSet<String> ids=new java.util.LinkedHashSet<>();for(MediaController c:sessions())ids.add(c.getPackageName());return new java.util.ArrayList<>(ids);}catch(RuntimeException ex){return java.util.Collections.emptyList();}}
     public String activePackage(){try{MediaController c=choose(sessions());return c==null?"":c.getPackageName();}catch(RuntimeException ex){return "";}}
-    public android.graphics.Bitmap cover(){try{MediaController c=choose(sessions());MediaMetadata data=c==null?null:c.getMetadata();if(data==null)return null;android.graphics.Bitmap b=data.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART);if(b==null)b=data.getBitmap(MediaMetadata.METADATA_KEY_ART);if(b==null)return null;int max=Math.max(b.getWidth(),b.getHeight());return max>512?android.graphics.Bitmap.createScaledBitmap(b,Math.max(1,b.getWidth()*512/max),Math.max(1,b.getHeight()*512/max),true):b;}catch(RuntimeException ex){return null;}}
+    public android.graphics.Bitmap cover(){try{MediaController c=choose(sessions());MediaMetadata data=c==null?null:c.getMetadata();if(data==null)return null;android.graphics.Bitmap b=data.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART);if(b==null)b=data.getBitmap(MediaMetadata.METADATA_KEY_ART);if(b==null)return null;return b;}catch(RuntimeException ex){return null;}}
     public V11MediaSnapshot snapshot(){try{return read(choose(sessions()));}catch(SecurityException ex){return V11MediaSnapshot.unavailable(false);}catch(RuntimeException ex){return V11MediaSnapshot.unavailable(true);}}
     public boolean command(String id,double fraction){
         try{MediaController c=choose(sessions());if(c==null)return false;PlaybackState state=c.getPlaybackState();if(state==null)return false;
             V11MediaSnapshot s=read(c);MediaController.TransportControls t=c.getTransportControls();
             switch(V11MediaControls.decide(s,state.getActions(),id)){
                 case PLAY:t.play();return true;case PAUSE:t.pause();return true;
-                case TOGGLE:return c.dispatchMediaButtonEvent(new android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN,android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE))&&c.dispatchMediaButtonEvent(new android.view.KeyEvent(android.view.KeyEvent.ACTION_UP,android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE));
+                case TOGGLE:boolean down=c.dispatchMediaButtonEvent(new android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN,android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE));boolean up=c.dispatchMediaButtonEvent(new android.view.KeyEvent(android.view.KeyEvent.ACTION_UP,android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE));return down&&up;
                 case PREVIOUS:t.skipToPrevious();return true;case NEXT:t.skipToNext();return true;
                 case SEEK:long pos=s.seekPosition(fraction);if(pos<0)return false;t.seekTo(pos);return true;
                 default:return false;
