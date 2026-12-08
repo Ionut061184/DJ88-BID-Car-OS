@@ -50,6 +50,7 @@ public final class NativeV11Canvas extends View {
                 double boxOpacity=b.optDouble("opacity",1);if(!Double.isFinite(boxOpacity)||boxOpacity<0||boxOpacity>1)return false;
                 for(String f:new String[]{"x","y","w","h"}){double v=b.optDouble(f,Double.NaN);if(Double.isNaN(v)||Double.isInfinite(v)||v<0||v>100)return false;}
                 if(b.optDouble("w")<2||b.optDouble("h")<2||b.optDouble("x")+b.optDouble("w")>100.01||b.optDouble("y")+b.optDouble("h")>100.01)return false;
+                JSONObject smartConfig=b.optJSONObject("smart");if(smartConfig!=null&&(!V11ContentPosition.valid(smartConfig.optDouble("x",0),smartConfig.optDouble("w",100))||!V11ContentPosition.valid(smartConfig.optDouble("y",0),smartConfig.optDouble("h",100))))return false;
                 if(b.has("groups")){JSONArray groups=b.optJSONArray("groups");if(groups==null||groups.length()<1||groups.length()>30)return false;
                     for(int gi=0;gi<groups.length();gi++){JSONObject group=groups.optJSONObject(gi);JSONArray layers=group==null?null:group.optJSONArray("layers");if(layers==null||layers.length()>100)return false;
                         for(int li=0;li<layers.length();li++){JSONObject layer=layers.optJSONObject(li);if(layer==null)return false;
@@ -129,12 +130,13 @@ public final class NativeV11Canvas extends View {
             c.save();c.clipRect(r);if(advanced!=null&&advanced.optBoolean("clip",true))c.clipPath(outline);
             JSONObject smart=b.optJSONObject("smart");
             if(smart!=null){
-                p.setStyle(Paint.Style.FILL);p.setColor(0xc0182028);c.drawRoundRect(r,dp(9),dp(9),p);
-                p.setColor(0xffeffaff);p.setTextAlign(Paint.Align.CENTER);p.setTextSize(Math.max(dp(9),Math.min(dp(17),r.height()/6)));
+                RectF sr=layerRect(r,smart);
+                p.setStyle(Paint.Style.FILL);p.setColor(0xc0182028);c.drawRoundRect(sr,dp(9),dp(9),p);
+                p.setColor(0xffeffaff);p.setTextAlign(Paint.Align.CENTER);p.setTextSize(Math.max(dp(9),Math.min(dp(17),sr.height()/6)));
                 String label=smart.optString("label","Smart Container");
-                while(p.measureText(label)>r.width()*.9f&&p.getTextSize()>dp(7))p.setTextSize(p.getTextSize()-1);
-                c.save();c.clipRect(r);c.drawText(label,r.centerX(),r.centerY()-dp(4),p);
-                p.setTextSize(dp(10));c.drawText(smart.optString("kind").equals("localVideo")?"Video local":smart.optString("kind").equals("nativeMap")?"Deschide harta":smart.optString("kind").equals("androidWidget")?"Deschide widgetul":"Deschide aplicația",r.centerX(),r.centerY()+dp(14),p);c.restore();
+                while(p.measureText(label)>sr.width()*.9f&&p.getTextSize()>dp(7))p.setTextSize(p.getTextSize()-1);
+                c.save();c.clipRect(sr);c.drawText(label,sr.centerX(),sr.centerY()-dp(4),p);
+                p.setTextSize(dp(10));c.drawText(smart.optString("kind").equals("localVideo")?"Video local":smart.optString("kind").equals("nativeMap")?"Deschide harta":smart.optString("kind").equals("androidWidget")?"Deschide widgetul":"Deschide aplicația",sr.centerX(),sr.centerY()+dp(14),p);c.restore();
             }
             JSONArray layers=activeLayers(b);
             for(int li=0;li<layers.length();li++){JSONObject l=layers.optJSONObject(li);if(l==null)continue;String show=l.optString("show","none");if(preview&&!eventMatches(show))continue;RectF lr=layerRect(r,l);if(lr.isEmpty()||lr.right<0||lr.bottom<0||lr.left>getWidth()||lr.top>getHeight())continue;int alpha=Math.max(0,Math.min(255,Math.round((float)l.optDouble("opacity",1)*255)));if(alpha==0)continue;if(alpha==255){c.save();c.clipRect(lr);}else c.saveLayerAlpha(lr,alpha);
@@ -168,12 +170,13 @@ public final class NativeV11Canvas extends View {
     private JSONObject dragLayer;
     private float dragUnitW,dragUnitH;
     public boolean editingContent(){return editContent;}
-    public void toggleContentEditing(){if(selected==null||layer()==null)return;editContent=!editContent;changed();}
-    private RectF editRect(){JSONObject l=layer();return editContent&&l!=null?layerRect(rect(selected),l):rect(selected);}
+    private JSONObject contentTarget(){JSONObject s=smart();return s!=null?s:layer();}
+    public void toggleContentEditing(){if(selected==null||contentTarget()==null)return;editContent=!editContent;changed();}
+    private RectF editRect(){JSONObject l=contentTarget();return editContent&&l!=null?layerRect(rect(selected),l):rect(selected);}
     private void rememberRenderRatio(JSONObject l,RectF old){if(l!=null&&!l.has("renderRatio")&&old.width()>0&&old.height()>0)set(l,"renderRatio",Math.max(.05,Math.min(20,old.width()/old.height())));}
     private void rememberContainerRatios(JSONObject b){RectF old=rect(b);JSONArray gs=groups(b);for(int g=0;g<gs.length();g++){JSONArray ls=gs.optJSONObject(g).optJSONArray("layers");for(int i=0;i<ls.length();i++){JSONObject l=ls.optJSONObject(i);if(l!=null)rememberRenderRatio(l,layerRect(old,l));}}}
     private void moveLayerPixels(int dx,int dy){
-        JSONObject l=layer();if(l==null)return;RectF r=rect(selected);if(r.width()<=0||r.height()<=0)return;
+        JSONObject l=contentTarget();if(l==null)return;RectF r=rect(selected);if(r.width()<=0||r.height()<=0)return;
         double x=l.optDouble("x",0),y=l.optDouble("y",0),w=l.optDouble("w",100),h=l.optDouble("h",100);
         double nx=V11ContentPosition.nudge(x,w,dx,r.width()),ny=V11ContentPosition.nudge(y,h,dy,r.height());
         if(nx==x&&ny==y)return;if(!fineRepeating)snapshot();set(l,"x",nx);set(l,"y",ny);changed();
@@ -298,7 +301,7 @@ public final class NativeV11Canvas extends View {
             if(!resize&&!(editContent&&selected!=null&&rect(selected).contains(downX,downY))){JSONObject previous=selected;selected=null;for(int i=boxes().length()-1;i>=0;i--){JSONObject b=boxes().optJSONObject(i);if(rect(b).contains(downX,downY)){selected=b;break;}}if(previous!=selected){layerIndex=0;editContent=false;}}
             if(selected==null){outside.run();changed();return true;}
             before=state.toString();
-            dragContent=editContent&&layer()!=null;dragLayer=dragContent?layer():selected;
+            dragContent=editContent&&contentTarget()!=null;dragLayer=dragContent?contentTarget():selected;
             RectF bounds=rect(selected);dragUnitW=dragContent?bounds.width():getWidth();dragUnitH=dragContent?bounds.height():getHeight();
             x0=(float)dragLayer.optDouble("x",0);y0=(float)dragLayer.optDouble("y",0);w0=(float)dragLayer.optDouble("w",100);h0=(float)dragLayer.optDouble("h",100);
             drag=true;changed();return true;
@@ -467,7 +470,8 @@ public final class NativeV11Canvas extends View {
         }
         return 0f;
     }
-    public RectF smartBounds(JSONObject config){if(config==null)return null;for(int n=0;n<boxes().length();n++){JSONObject b=boxes().optJSONObject(n);if(b!=null&&b.optJSONObject("smart")==config&&b.optDouble("opacity",1)>0&&(preview||config.optBoolean("interactive")))return rect(b);}return null;}
+    public RectF smartContainerBounds(JSONObject config){if(config==null)return null;for(int n=0;n<boxes().length();n++){JSONObject b=boxes().optJSONObject(n);if(b!=null&&b.optJSONObject("smart")==config&&b.optDouble("opacity",1)>0&&(preview||config.optBoolean("interactive")))return rect(b);}return null;}
+    public RectF smartBounds(JSONObject config){RectF outer=smartContainerBounds(config);return outer==null?null:layerRect(outer,config);}
     public void assignSmart(String kind,String label,String target,boolean existing){
         if(existing&&selected==null)return;
         if(!existing&&boxes().length()>=150)return;
@@ -483,7 +487,7 @@ public final class NativeV11Canvas extends View {
     public void assignAction(String action,String target,String label){if(layer()==null)return;snapshot();set(layer(),"action",action);set(layer(),"target",target);set(layer(),"actionLabel",label);changed();}
     private void runAt(float x,float y){
         for(int i=boxes().length()-1;i>=0;i--){JSONObject b=boxes().optJSONObject(i);RectF r=rect(b);if(b.optDouble("opacity",1)<=0||!r.contains(x,y))continue;
-            JSONObject smart=b.optJSONObject("smart");if(smart!=null){actions.run(smart);return;}
+            JSONObject smart=b.optJSONObject("smart");if(smart!=null&&layerRect(r,smart).contains(x,y)){actions.run(smart);return;}
             JSONArray layers=activeLayers(b);for(int j=layers.length()-1;j>=0;j--){
                 JSONObject l=layers.optJSONObject(j);if(l==null||l.optDouble("opacity",1)<=0||!eventMatches(l.optString("show","none")))continue;
                 RectF hit=layerRect(r,l);if(!hit.contains(x,y))continue;
