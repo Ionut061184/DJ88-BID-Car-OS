@@ -1,0 +1,37 @@
+name: V11 native parity stage 1 (test only)
+on:
+  push:
+    branches: [edit-theme-v11-native-parity]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Extract byte-identical V11 source assets
+        run: python3 tools/extract_v11_native.py
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+      - name: Build lab APK only
+        run: gradle --no-daemon --stacktrace assembleLabSafeDebug
+      - name: Verify native facade in APK
+        run: |
+          APK=$(find app/build/outputs/apk/labSafe/debug -name '*.apk' | head -1)
+          test -n "$APK"
+          mkdir -p dist
+          unzip -p "$APK" assets/v11_native/facade.webp > dist/facade.webp
+          echo "12585022ea5ae74141b6fbbaae51d450916df0425e746dc2904bd624d758b275  dist/facade.webp" | sha256sum -c -
+          unzip -p "$APK" assets/v11_native/catalog.json > dist/catalog.json
+          cp "$APK" dist/DJ88-V11-native-stage1-TEST.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: V11-native-stage1-TEST-not-final
+          path: dist/*
+          if-no-files-found: error

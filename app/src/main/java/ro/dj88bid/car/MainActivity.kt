@@ -494,6 +494,12 @@ class MainActivity : Activity() {
 
     inner class Bridge {
         @JavascriptInterface
+        fun openNativeV11Editor() = runOnUiThread {
+            if (webView.url == "file:///android_asset/index.html")
+                startActivity(Intent(this@MainActivity, NativeV11Activity::class.java))
+        }
+
+        @JavascriptInterface
         fun openCanProbe() = runOnUiThread {
             if(webView.url == "file:///android_asset/index.html")
                 startActivity(Intent(this@MainActivity,BidCanProbeActivity::class.java))
