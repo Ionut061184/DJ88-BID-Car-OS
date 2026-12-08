@@ -23,6 +23,9 @@ public final class NativeV11Activity extends Activity {
     private NativeV11Canvas scene;
     private NativeV11Instruments instruments;
     private NativeV11Gps gps;
+    private NativeV11Gnss gnss;
+    private NativeV11Weather weather;
+    private boolean weatherEnabled;
     private final android.os.Handler ticks=new android.os.Handler(android.os.Looper.getMainLooper());
     private final Runnable tick=new Runnable(){public void run(){if(instruments!=null)instruments.poll();if(scene!=null)scene.invalidate();checkVideo();ticks.postDelayed(this,1000);}};
     private NativeV11Art art;
@@ -61,6 +64,9 @@ public final class NativeV11Activity extends Activity {
         instruments=new NativeV11Instruments(this,textures);
         scene=new NativeV11Canvas(this,()->closePanel(),art,this::runNativeAction,instruments,textures);
         gps=new NativeV11Gps(this,fix->{instruments.setFix(fix);scene.invalidate();checkVideo();});
+        gnss=new NativeV11Gnss(this,(total,used)->{instruments.setSatellites(total,used);scene.invalidate();});
+        weather=new NativeV11Weather(this,data->{instruments.setWeather(data);scene.invalidate();});
+        weatherEnabled=getPreferences(MODE_PRIVATE).getBoolean("nativeWeatherEnabled",false);
         root.addView(scene,new FrameLayout.LayoutParams(-1,-1));
         scene.loadSaved();
         hot("Undo",()->scene.undo(),true);
@@ -225,6 +231,7 @@ public final class NativeV11Activity extends Activity {
         addRow("Straturi și grupuri",()->{closePanel();edge="right";showProperties();refreshArrows();});
         addRow("＋ Smart Container",()->showSmartConfig(false));
         addRow("GPS · activează datele reale",this::enableGps);
+        addRow(weatherEnabled?"Meteo GPS · dezactivează":"Meteo GPS și adresă · activează",this::toggleWeather);
         addRow("Diagnostic randare",()->new android.app.AlertDialog.Builder(this).setTitle("Cadre Android").setMessage(frameMonitor==null?"Indisponibil pe această versiune Android":frameMonitor.report()).setPositiveButton("OK",null).show());
         addRow("Audio Player · alege playerul",this::choosePlayer);
         addRow("Acces media Android",this::requestMediaAccess);
@@ -450,7 +457,7 @@ public final class NativeV11Activity extends Activity {
     private void showEvents(boolean group){
         newPanel();addRow("‹",this::showLayerProperties);
         addRow(group?"Activare grup la eveniment":"Show the widget when",null);
-        for(int i=0;i<EVENTS.length;i++){final String key=EVENTS[i];boolean supported=key.equals("none")||key.equals("day")||key.equals("night")||key.equals("move")||key.equals("stop")||key.equals("song");
+        for(int i=0;i<EVENTS.length;i++){final String key=EVENTS[i];boolean supported=key.equals("none")||key.equals("day")||key.equals("night")||key.equals("move")||key.equals("stop")||key.equals("song")||key.equals("weather");
             addRow(EVENT_LABELS[i]+(supported?"":" · semnal indisponibil"),supported?()->{if(group)scene.setGroupEvent(key);else scene.setLayerString("show",key);showLayerProperties();}:null);}
     }
     private void showActions(){
@@ -528,6 +535,7 @@ public final class NativeV11Activity extends Activity {
             confirm("Deschizi aplicația externă în staționare?",()->{if(!instruments.stationary()){notice("Staționare GPS neconfirmată.");return;}try{android.content.Intent intent;if(kind.equals("oemApp")){android.content.ComponentName component=NativeV11OemApps.resolve(getPackageManager(),target);if(component==null){notice("Componentă OEM indisponibilă");return;}intent=new android.content.Intent(android.content.Intent.ACTION_MAIN).addCategory(android.content.Intent.CATEGORY_LAUNCHER).setComponent(component);}else{intent=getPackageManager().getLaunchIntentForPackage("com.google.android.youtube");if(intent==null){notice("YouTube nu este instalat.");return;}}startActivity(intent);}catch(RuntimeException ex){notice("Aplicația nu poate fi deschisă.");}});return;
         }
         if(type.equals("V11Widget")){
+            if(kind.equals("n_navigation")){openNavigation();return;}
             if(kind.equals("a_wi_fi")){openSettings(android.provider.Settings.ACTION_WIFI_SETTINGS);return;}
             if(kind.equals("a_bluetooth")){openSettings(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS);return;}
             if(kind.equals("a_light")){openSettings(android.provider.Settings.ACTION_DISPLAY_SETTINGS);return;}
@@ -568,15 +576,15 @@ public final class NativeV11Activity extends Activity {
     private void enableGps(){
         if(checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)!=android.content.pm.PackageManager.PERMISSION_GRANTED){
             requestPermissions(new String[]{android.Manifest.permission.ACCESS_FINE_LOCATION,android.Manifest.permission.ACCESS_COARSE_LOCATION},7011);
-        }else if(gps!=null)gps.start();
+        }else{if(gps!=null)gps.start();if(gnss!=null)gnss.start();if(weatherEnabled&&weather!=null)weather.start();}
         closePanel();
     }
     @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] results){
         super.onRequestPermissionsResult(code,permissions,results);
-        if(code==7011&&gps!=null&&checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)==android.content.pm.PackageManager.PERMISSION_GRANTED)gps.start();
+        if(code==7011){if(gps!=null)gps.start();if(gnss!=null)gnss.start();if(weatherEnabled&&weather!=null)weather.start();}
     }
-    @Override protected void onResume(){super.onResume();if(android.os.Build.VERSION.SDK_INT>=24){if(frameMonitor==null)frameMonitor=new NativeV11FrameMonitor(getWindow(),getWindowManager().getDefaultDisplay().getRefreshRate());frameMonitor.start();}if(scene!=null)scene.animationsActive(true);ticks.removeCallbacks(tick);ticks.post(tick);if(gps!=null&&checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)==android.content.pm.PackageManager.PERMISSION_GRANTED)gps.start();}
-    @Override protected void onPause(){stopVideo();if(frameMonitor!=null)frameMonitor.stop();if(scene!=null)scene.animationsActive(false);ticks.removeCallbacks(tick);if(gps!=null)gps.stop();if(instruments!=null)instruments.suspend();super.onPause();}
+    @Override protected void onResume(){super.onResume();if(android.os.Build.VERSION.SDK_INT>=24){if(frameMonitor==null)frameMonitor=new NativeV11FrameMonitor(getWindow(),getWindowManager().getDefaultDisplay().getRefreshRate());frameMonitor.start();}if(scene!=null)scene.animationsActive(true);ticks.removeCallbacks(tick);ticks.post(tick);if(gps!=null)gps.start();if(gnss!=null)gnss.start();if(weatherEnabled&&weather!=null)weather.start();}
+    @Override protected void onPause(){stopVideo();if(frameMonitor!=null)frameMonitor.stop();if(scene!=null)scene.animationsActive(false);ticks.removeCallbacks(tick);if(gps!=null)gps.stop();if(gnss!=null)gnss.stop();if(weather!=null)weather.stop();if(instruments!=null){instruments.clearWeather();instruments.suspend();}super.onPause();}
 
     private String themeName(int n){return "Theme "+new String[]{"One","Two","Three"}[Math.max(1,Math.min(3,n))-1];}
     private void showThemes(){
@@ -701,7 +709,7 @@ public final class NativeV11Activity extends Activity {
 
     @Override public void onTrimMemory(int level){super.onTrimMemory(level);textures.trim(level);}
     @Override public void onLowMemory(){super.onLowMemory();textures.clear();}
-    @Override protected void onDestroy(){if(frameMonitor!=null)frameMonitor.stop();textures.clear();super.onDestroy();}
+    @Override protected void onDestroy(){if(weather!=null)weather.close();if(frameMonitor!=null)frameMonitor.stop();textures.clear();super.onDestroy();}
 
     private void showOemApps(boolean existing){
         newPanel();addRow("‹ Înapoi",()->showSmartConfig(existing));addRow("QF001 · componente din manifest",null);
@@ -741,5 +749,16 @@ public final class NativeV11Activity extends Activity {
     private void stopVideo(){
         if(videoOverlay!=null){videoOverlay.release();root.removeView(videoOverlay);videoOverlay=null;}
         videoConfig=null;
+    }
+
+    private void toggleWeather(){
+        if(weatherEnabled){weatherEnabled=false;getPreferences(MODE_PRIVATE).edit().putBoolean("nativeWeatherEnabled",false).apply();if(weather!=null)weather.stop();instruments.clearWeather();scene.invalidate();closePanel();return;}
+        new android.app.AlertDialog.Builder(this).setTitle("Meteo GPS și adresă").setMessage("În editor, poziția este transmisă serviciului Open-Meteo și geocodării Android pentru vreme și adresă. Nu se păstrează traseul. Activezi aceste servicii?").setNegativeButton("Cancel",null).setPositiveButton("Activează",(dlg,n)->{weatherEnabled=true;getPreferences(MODE_PRIVATE).edit().putBoolean("nativeWeatherEnabled",true).apply();enableGps();}).show();
+    }
+    private void openNavigation(){
+        try{
+            android.content.Intent intent=new android.content.Intent(android.content.Intent.ACTION_VIEW,android.net.Uri.parse("geo:0,0?q="));
+            startActivity(intent);
+        }catch(RuntimeException ex){notice("Nu există o aplicație de navigație disponibilă.");}
     }
 }

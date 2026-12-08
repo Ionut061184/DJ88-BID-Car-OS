@@ -12,6 +12,17 @@ final class NativeV11Instruments {
  private final Context ctx;
  private JSONObject index,layouts,gauges,originals;
  private Location fix;
+ private JSONObject weather=new JSONObject();
+ private long weatherAt,weatherEventUntil,satelliteAt;
+ private int satellites=-1,usedSatellites=-1;
+ void setWeather(JSONObject data){int old=weather.optInt("code",-1);boolean previous=weather.optBoolean("fresh");weather=data;weatherAt=android.os.SystemClock.elapsedRealtime();if(previous&&data.optBoolean("fresh")&&old>=0&&old!=data.optInt("code",-1))weatherEventUntil=weatherAt+3000;}
+ void clearWeather(){weather=new JSONObject();weatherAt=0;weatherEventUntil=0;}
+ void setSatellites(int total,int used){satellites=total;usedSatellites=used;satelliteAt=android.os.SystemClock.elapsedRealtime();}
+ boolean weatherChanged(){return weatherFresh()&&android.os.SystemClock.elapsedRealtime()<weatherEventUntil;}
+ private boolean weatherFresh(){return weather.optBoolean("fresh")&&weatherAt>0&&android.os.SystemClock.elapsedRealtime()-weatherAt<=900000;}
+ private String weatherText(String key){return weather.isNull(key)?"":weather.optString(key,"");}
+ private String temperature(){double value=weather.optDouble("temperature",Double.NaN);return Double.isFinite(value)?Math.round(value)+" °C"+(weatherFresh()?"":" *"):"—";}
+ private String condition(){int code=weather.optInt("code",-1);if(code<0)return "Meteo indisponibil";if(code==0)return "Senin";if(code<=3)return "Nori";if(code==45||code==48)return "Ceață";if(code>=95)return "Furtună";if(code>=71&&code<=77||code==85||code==86)return "Ninsoare";return "Precipitații";}
  private final V11AndroidMedia media;
  private final V11AndroidSystem system;
  private final V11TripMetrics trip=new V11TripMetrics();
@@ -25,7 +36,7 @@ final class NativeV11Instruments {
  private final Paint p=new Paint(3);
  private final NativeV11TextureCache cache;
  NativeV11Instruments(Context c,NativeV11TextureCache cache){ctx=c;this.cache=cache;originals=read("original-assets.json");media=new V11AndroidMedia(c);system=new V11AndroidSystem(c);sys=new V11SystemSnapshot(null,null,-1,-1,-1,-1,-1);index=read("instrument-index.json");layouts=read("instrument-layouts.json");gauges=read("instrument-gauge.json");}
- private static final Set<String> SUPPORTED=new HashSet<>(Arrays.asList("d_analog_clock","d_clock","d_data","s_analog_speed","s_speed","speedometer","speed_fon","n_altitude","n_compass",
+ private static final Set<String> SUPPORTED=new HashSet<>(Arrays.asList("d_analog_clock","d_clock","d_data","s_analog_speed","s_speed","speedometer","speed_fon","n_altitude","n_compass","n_navigation","n_address","n_sputnik","w_weather","sys_weather",
  "p_prew","p_play","p_next","p_album","p_album_tv","p_song_tv","p_progress","p_time_start_tv","p_vol_min","p_vol_max","p_player",
  "c_average_speed","c_odometr","c_speed_max","c_time_all","c_time_stop","c_time_work","a_bluetooth","a_wi_fi","a_battery","a_light"));
  static boolean supports(String k){return SUPPORTED.contains(k);}
@@ -43,7 +54,7 @@ final class NativeV11Instruments {
  boolean songChanged(){return playback.available&&android.os.SystemClock.elapsedRealtime()<songEventUntil;}
  void resetTrip(){trip.reset();}
  boolean command(String id,double fraction){boolean ok=id.equals("p_vol_min")||id.equals("p_vol_max")?media.volume(id):media.command(id,fraction);poll();return ok;}
- static boolean clickable(String id){return Arrays.asList("p_prew","p_play","p_next","p_progress","p_vol_min","p_vol_max","p_player","a_bluetooth","a_wi_fi","a_light").contains(id);}
+ static boolean clickable(String id){return Arrays.asList("n_navigation","p_prew","p_play","p_next","p_progress","p_vol_min","p_vol_max","p_player","a_bluetooth","a_wi_fi","a_light").contains(id);}
 
  void setFix(Location l){fix=l;if(l==null)trip.invalidateFix();else trip.accept(l.getElapsedRealtimeNanos()/1000000L,l.getSpeed());if(l==null||l.getSpeed()>.3f)stableSince=-1;else if(stableSince<0)stableSince=android.os.SystemClock.elapsedRealtime();}
  private boolean freshFix(){if(fix==null)return false;long age=android.os.SystemClock.elapsedRealtimeNanos()-fix.getElapsedRealtimeNanos();return age>=0&&age<=4000000000L;}
@@ -116,8 +127,14 @@ final class NativeV11Instruments {
  case "speedometer":if(!Float.isNaN(kmh)){int best=0;float err=Float.MAX_VALUE;Iterator<String> it=index.keys();while(it.hasNext()){String k=it.next();if(!k.startsWith("frames/"))continue;try{int n=Integer.parseInt(k.substring(7));if(Math.abs(n-kmh)<err){err=Math.abs(n-kmh);best=n;}}catch(Exception ignored){}}image(c,r,"frames/"+best,0);}break;
  case "speed_fon":image(c,r,"icons/speed_fon",0);break;
  case "s_speed":text(c,r,Float.isNaN(kmh)?"—":Integer.toString(Math.round(kmh)),color,.58f);break;
+ case "n_navigation":if(hasSourceArtwork(id,theme,v))drawSourcePreview(c,r,id,theme,v);else text(c,r,"Navigație",color,.42f);break;
+ case "n_sputnik":text(c,r,satellites>=0&&android.os.SystemClock.elapsedRealtime()-satelliteAt<=5000?usedSatellites+" / "+satellites+" GNSS":"GNSS —",color,.37f);break;
+ case "n_address":text(c,r,weatherFresh()&&!weatherText("address").isEmpty()?weatherText("address"):weatherFresh()&&!weatherText("city").isEmpty()?weatherText("city"):"Adresă —",color,.34f);break;
+ case "w_weather":case "sys_weather":{
+  RectF top=new RectF(r.left,r.top,r.right,r.top+r.height()*.48f),bottom=new RectF(r.left,top.bottom,r.right,r.bottom);
+  text(c,top,temperature(),color,.82f);String city=weatherText("city");text(c,bottom,(city.isEmpty()?"":city+" · ")+condition()+(weatherFresh()?"":" · neactualizat"),color,.48f);break;}
  case "n_altitude":text(c,r,fix!=null&&fix.hasAltitude()?Math.round(fix.getAltitude())+" m":"—",color,.4f);break;
- case "n_compass":if(v==0){image(c,r,"icons/"+ref(id,theme,v,"face_compass"),0);if(fix!=null&&fix.hasBearing())image(c,r,"icons/"+ref(id,theme,v,"strelka_compass"),fix.getBearing());}else text(c,r,fix!=null&&fix.hasBearing()?new String[]{"N","NE","E","SE","S","SW","W","NW"}[Math.round(fix.getBearing()/45)%8]:"—",color,.4f);break;
+ case "n_compass":if(v==0){image(c,r,"icons/"+ref(id,theme,v,"face_compass"),0);if(fix!=null&&fix.hasBearing()&&fix.getSpeed()>1f)image(c,r,"icons/"+ref(id,theme,v,"strelka_compass"),fix.getBearing());}else text(c,r,fix!=null&&fix.hasBearing()&&fix.getSpeed()>1f?new String[]{"N","NE","E","SE","S","SW","W","NW"}[Math.round(fix.getBearing()/45)%8]:"—",color,.4f);break;
  }
  if((id.equals("s_analog_speed")||id.equals("speedometer"))&&Float.isNaN(kmh))text(c,new RectF(r.left,r.bottom-r.height()*.22f,r.right,r.bottom),"GPS —",color,.55f);
  c.restore();

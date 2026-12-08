@@ -25,6 +25,8 @@ internal class BidGpsWeather(
     private val manager = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
     private val handler = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor()
+    var nativeSink: ((JSONObject) -> Unit)? = null
+    private var nativeAddress: String? = null
     private var running = false
     private var generation = 0
     private var busy = false
@@ -113,6 +115,7 @@ internal class BidGpsWeather(
 
     fun stop() {
         running = false
+        nativeAddress = null
         generation++
         handler.removeCallbacks(tick)
         registeredProviders.clear()
@@ -135,6 +138,7 @@ internal class BidGpsWeather(
         val lon = fix.longitude
         worker.execute {
             var city: String? = null
+            var addressLine: String? = null
             var temperature: Double? = null
             var code: Int? = null
             var isDay: Boolean? = null
@@ -143,6 +147,7 @@ internal class BidGpsWeather(
                 if (Geocoder.isPresent()) {
                     @Suppress("DEPRECATION")
                     val address = Geocoder(context, Locale("ro", "RO")).getFromLocation(lat, lon, 1)?.firstOrNull()
+                    addressLine = address?.getAddressLine(0)
                     city = listOf(address?.locality, address?.subLocality)
                         .firstOrNull { !it.isNullOrBlank() }
                 }
@@ -160,6 +165,7 @@ internal class BidGpsWeather(
             handler.post {
                 busy = false
                 if (!running || generation != token) return@post
+                nativeAddress = addressLine
                 if (temperature != null) {
                     lastCity = city
                     lastTemperature = temperature
@@ -189,6 +195,7 @@ internal class BidGpsWeather(
             put("code", code ?: JSONObject.NULL); put("isDay", isDay ?: JSONObject.NULL); put("fresh", fresh); put("note", note)
             put("savedAt", cache.getLong("savedAt", 0L))
         }
+        nativeSink?.invoke(JSONObject(data.toString()).apply { put("address", if (fresh) nativeAddress ?: JSONObject.NULL else JSONObject.NULL) })
         emit("if(window.updateGpsWeather){window.updateGpsWeather($data);}else if(window.updateWeather){window.updateWeather(" +
             JSONObject.quote(if (fresh) city ?: "GPS" else (city ?: "GPS") + " *") +
             "," + (temp?.toString() ?: "null") + "," + JSONObject.quote(note) + ");}")
