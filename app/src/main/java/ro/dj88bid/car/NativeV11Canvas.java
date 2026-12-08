@@ -29,7 +29,7 @@ public final class NativeV11Canvas extends View {
     private float downX,downY,x0,y0,w0,h0;
     private String before;
     public NativeV11Canvas(Context ctx,Runnable outside,NativeV11Art art,ActionHandler actions,NativeV11Instruments instruments,NativeV11TextureCache textures){
-        super(ctx);this.outside=outside;this.art=art;this.images=new NativeV11Images(ctx,textures);this.animations=new NativeV11Animations(ctx,this);this.actions=actions;this.instruments=instruments;prefs=ctx.getSharedPreferences("dj88_v11_native_theme",Context.MODE_PRIVATE);state=fresh();setFocusable(true);
+        super(ctx);this.iconCache=textures;this.outside=outside;this.art=art;this.images=new NativeV11Images(ctx,textures);this.animations=new NativeV11Animations(ctx,this);this.actions=actions;this.instruments=instruments;prefs=ctx.getSharedPreferences("dj88_v11_native_theme",Context.MODE_PRIVATE);state=fresh();setFocusable(true);
     }
     private static void set(JSONObject j,String key,Object value){try{j.put(key,value);}catch(JSONException ex){throw new IllegalStateException(ex);}}
     private static JSONObject parse(String s){try{return new JSONObject(s);}catch(Exception ex){return null;}}
@@ -438,9 +438,21 @@ public final class NativeV11Canvas extends View {
         if(kind.equals("decor")){float radius=Math.min(r.width(),r.height())*.42f;paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(Math.max(1,radius*.035f));canvas.drawCircle(r.centerX(),r.centerY(),radius,paint);canvas.drawCircle(r.centerX(),r.centerY(),radius*.78f,paint);paint.setStyle(Paint.Style.FILL);return;}
         if(kind.equals("shape")){RectF inner=new RectF(r);inner.inset(r.width()*.05f,r.height()*.05f);canvas.drawRoundRect(inner,inner.width()*.09f,inner.height()*.09f,paint);}
         else if(kind.equals("hline")||kind.equals("vline")){paint.setColor(l.optInt("color",resolvedColor("text")));float thick=dp(2)/2;if(kind.equals("hline"))canvas.drawRect(r.left+r.width()*.025f,r.centerY()-thick,r.right-r.width()*.025f,r.centerY()+thick,paint);else canvas.drawRect(r.centerX()-thick,r.top+r.height()*.025f,r.centerX()+thick,r.bottom-r.height()*.025f,paint);}
-        else { // V11's original decorative bars, not an audio signal.
-            float w=r.width()*.9f/20f,base=r.top+r.height()*.875f;int v=l.optInt("variant");
-            for(int j=0;j<20;j++){float x=r.left+r.width()*.05f+j*w,h=r.height()*.75f*(15+((j*37+v*13)%85))/100f;canvas.drawRoundRect(new RectF(x,base-h,x+Math.max(1,w-dp(3)),base),dp(2),dp(2),paint);}
+        else { // Decorative animation, not audio telemetry.
+            String mode=l.optString("animationMode","static");
+            if(mode.equals("frog")){if(animations.draw(canvas,r,"designfrog_anim","contain"))return;Bitmap frog=art.original("CLP11/design_frog",false);if(frog!=null){assetPaint.setAlpha(255);canvas.drawBitmap(frog,null,NativeV11Images.fit(r,frog.getWidth(),frog.getHeight(),"contain"),assetPaint);}return;}
+            int count=Math.max(4,Math.min(40,l.optInt("animationBars",20)));
+            double speed=Math.max(.25,Math.min(4,l.optDouble("animationSpeed",1))),amplitude=Math.max(0,Math.min(100,l.optDouble("animationAmplitude",70)))/100;
+            boolean moving=animationRunning&&!mode.equals("static");
+            double phase=moving?android.os.SystemClock.uptimeMillis()/1000.0*speed*2*Math.PI:0;
+            float w=r.width()*.9f/count,base=r.top+r.height()*.875f;int v=l.optInt("variant");
+            for(int j=0;j<count;j++){
+                double level=(15+((j*37+v*13)%85))/100.0;
+                if(moving){double wave=mode.equals("pulse")?Math.sin(phase):Math.sin(phase+j*.6);level=Math.max(.08,Math.min(1,level*(1-amplitude*.5)+amplitude*.5*(1+wave)));}
+                float x=r.left+r.width()*.05f+j*w,h=(float)(r.height()*.75*level);
+                canvas.drawRoundRect(new RectF(x,base-h,x+Math.max(1,w-dp(3)),base),dp(2),dp(2),paint);
+            }
+            if(moving)postInvalidateDelayed(33);
         }
     }
     public JSONObject shapeDraft(){
@@ -471,7 +483,8 @@ public final class NativeV11Canvas extends View {
         else{activeLayers(selected).put(next);layerIndex=layerCount()-1;}changed();
     }
 
-    void animationsActive(boolean active){animations.active(active);if(active)invalidate();}
+    private boolean animationRunning;
+    void animationsActive(boolean active){animationRunning=active;animations.active(active);if(active)invalidate();}
     @Override protected boolean verifyDrawable(android.graphics.drawable.Drawable who){return animations!=null&&animations.owns(who)||super.verifyDrawable(who);}
     private boolean drawOriginalDesign(Canvas canvas,RectF r,String key){
         if(key.isEmpty())return false;
@@ -510,7 +523,7 @@ public final class NativeV11Canvas extends View {
     public double iconNumber(int i,String key){JSONObject item=iconOwner(i);JSONObject q=item==null?null:item.optJSONObject("iconGeometry");double def=key.equals("w")||key.equals("h")?90:5;return q==null?def:q.optDouble(key,def);}
     public void setIconGeometry(int i,double x,double y,double w,double h){JSONObject item=iconOwner(i);if(item==null||!Double.isFinite(x)||!Double.isFinite(y)||!Double.isFinite(w)||!Double.isFinite(h))return;snapshot();w=Math.max(3,Math.min(100,w));h=Math.max(3,Math.min(100,h));JSONObject q=new JSONObject();set(q,"x",Math.max(0,Math.min(100-w,x)));set(q,"y",Math.max(0,Math.min(100-h,y)));set(q,"w",w);set(q,"h",h);set(item,"iconGeometry",q);changed();}
     Bitmap sampleIcon(int n){return n>=0&&n<19?iconCache.asset(getContext(),"favorite-icons/"+n+".webp"):null;}
-    private final NativeV11TextureCache iconCache=new NativeV11TextureCache();
+    private final NativeV11TextureCache iconCache;
     private void drawAppIcon(Canvas c,RectF cell,JSONObject item,JSONObject layer,boolean showName){
         RectF slot=new RectF(cell.left,cell.top,cell.right,showName?cell.top+cell.height()*.70f:cell.bottom);
         JSONObject q=item.optJSONObject("iconGeometry");
