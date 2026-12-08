@@ -28,3 +28,6 @@ Listă Android reală cu pictograme/căutare, asociere componentă lansabilă, S
 
 ## Etapa 7 — instrumente native
 170 pictograme CLP9, 166 referințe layout, 42 cadre CLP12 conservate și verificate la compilare; SVG original plus raster derivat unde conversia reușește. Ceasuri, dată, viteză, cadrane, altitudine și busolă native. GPS foreground cu aceleași filtre ca BidGpsSpeed, fără traseu stocat; lipsa fixului nu este zero. Tema 2 este folosită provizoriu pentru cadrane; selectorul celor 3 teme, geometria grafică exactă, unități și teste hardware rămân restante.
+
+## Etapa 8A + 8B — transfer cumulativ
+Patru module Java pure și trei adaptoare Android candidate, plus cele două suite JVM. Testate local din sursele originale: 23 + 33 = 56 PASS. Integrarea în editor, înregistrarea serviciului media și compilarea Android sunt restante. Workflow V11 exclusiv manual; fiecare lot se salvează printr-un singur commit. Fără declanșare push. Creator: Baicher Ionuț Daniel.

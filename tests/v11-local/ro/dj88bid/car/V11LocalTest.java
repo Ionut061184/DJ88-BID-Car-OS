@@ -1,0 +1,10 @@
+package ro.dj88bid.car;
+public final class V11LocalTest {
+ static int n;
+ static void check(boolean b,String label){if(!b)throw new AssertionError(label);n++;System.out.println("PASS "+label);}
+ static boolean near(double a,double b){return Math.abs(a-b)<1e-8;}
+ public static void main(String[] args){
+ V11TripMetrics t=new V11TripMetrics();check(Double.isNaN(t.distanceKm()),"no initial GPS data");check(t.accept(1000,10),"accept valid first fix");t.accept(2000,10);check(near(t.distanceKm(),.01),"distance integration");check(near(t.maximumKmh(),36),"max speed");check(near(t.averageKmh(),36),"average speed");check(t.movingMs()==1000,"travel time");t.accept(10000,0);check(t.totalMs()==1000,"expired gap excluded");t.accept(11000,0);check(t.stoppedMs()==1000,"stopped time");check(t.totalMs()==2000,"total observed time");check(!t.accept(12000,Double.NaN),"reject invalid speed");t.accept(13000,0);check(t.totalMs()==2000,"no bridge across invalid fix");check(!t.accept(12000,5),"reject out of order timestamp");t.accept(14000,5);check(t.totalMs()==2000,"no bridge across reversed timestamp");t.invalidateFix();t.accept(15000,0);check(t.totalMs()==2000,"explicit signal loss");t.reset();check(Double.isNaN(t.maximumKmh())&&t.totalMs()==0,"reset session");
+ V11MediaSnapshot m=V11MediaSnapshot.unavailable(false);check(!m.available&&Double.isNaN(m.progress()),"media permission unavailable");m=new V11MediaSnapshot(true,true,true,true,"Song","Artist",2500,10000);check(near(m.progress(),.25),"media progress");check(m.seekPosition(.5)==5000,"media seek");check(m.seekPosition(2)==10000,"seek clamp");check(m.seekPosition(Double.NaN)==-1,"reject invalid seek");m=new V11MediaSnapshot(false,true,true,true,"Secret","Artist",1,2);check(!m.available&&m.title.isEmpty()&&!m.playing,"no metadata without access");m=new V11MediaSnapshot(true,true,false,true,"Song","Artist",30,20);check(m.position==20,"position clamped to duration");m=new V11MediaSnapshot(true,true,false,true,"Song","Artist",5,-1);check(!m.seekable&&Double.isNaN(m.progress()),"unknown duration");
+ System.out.println("TOTAL "+n+" PASS"); }
+}

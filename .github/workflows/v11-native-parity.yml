@@ -1,7 +1,5 @@
 name: V11 native parity (test only)
 on:
-  push:
-    branches: [edit-theme-v11-native-parity]
   workflow_dispatch:
 permissions:
   contents: read
