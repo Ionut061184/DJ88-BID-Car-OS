@@ -537,15 +537,6 @@ public final class NativeV11Activity extends Activity {
         addRow(group?"Activare grup la eveniment":"Show the widget when",null);
         for(int i=0;i<EVENTS.length;i++){final String key=EVENTS[i];boolean supported=key.equals("none")||key.equals("day")||key.equals("night")||key.equals("move")||key.equals("stop")||key.equals("song")||key.equals("weather")||key.equals("notification");
             addRow(EVENT_LABELS[i]+(key.equals("notification")&&(!notificationEventEnabled()||!V11MediaAccessService.eventAvailable())?" · necesită activare":supported?"":" · semnal indisponibil"),supported?()->{if(group)scene.setGroupEvent(key);else scene.setLayerString("show",key);if(key.equals("notification")&&!notificationEventEnabled())configureNotificationEvent();else showLayerProperties();}:null);}
-        addRow("Stări vehicul · sursă CANBUS de conectat",null);
-        String[] parts={"Ușă față stânga","Ușă față dreapta","Ușă spate stânga","Ușă spate dreapta","Capotă","Hayon"};
-        for(int p=0;p<parts.length;p++)for(int s=-1;s<=1;s++){
-            final String key=NativeV11VehicleState.key(p,s);
-            addRow(parts[p]+" · "+(s==1?"deschis":s==0?"închis":"necunoscut"),()->{
-                if(group)scene.setGroupEvent(key);else scene.setLayerString("show",key);
-                showLayerProperties();
-            });
-        }
     }
     private void showActions(){
         newPanel();addRow("Choose what to launch when you click on the widget",null);
