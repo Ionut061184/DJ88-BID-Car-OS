@@ -16,3 +16,6 @@ Această ramură nu reprezintă un APK final și nu pretinde paritate 1:1.
 - Selector de categorii și carusel orizontal; desenează nativ Glass și Rim cu opacitate implicită 72% și 100%.
 - Adăugare container Diamond, geometrie proporțională, reglaje Glass/Rim și istoric.
 - Limitări: integrarea Diamond ca strat într-un grup existent, colțurile individuale, miniaturile celorlalte widgeturi și restul proprietăților nu sunt portate. Panourile nu sunt validate pixel cu pixel.
+
+## Etapa 4 — straturi și grupuri
+Model nativ box/groups/active/layers, migrare din schema anterioară, adăugare/înlocuire Text liber și container standard, ștergere, reordonare, grupuri și proprietăți text/geometrie/opacitate/font. Filmstrip inferior de grupuri. Evenimentele, acțiunile, celelalte tipuri de strat și paritatea vizuală rămân nevalidate. Nu este produs final.

@@ -10,6 +10,7 @@ import java.util.ArrayDeque;
 public final class NativeV11Canvas extends View {
     private JSONObject state;
     private JSONObject selected;
+    private int layerIndex=0;
     private final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
     private final ArrayDeque<String> undo=new ArrayDeque<>(),redo=new ArrayDeque<>();
     private final SharedPreferences prefs;
@@ -47,7 +48,7 @@ public final class NativeV11Canvas extends View {
     private void remember(String prior){undo.push(prior);while(undo.size()>60)undo.removeLast();redo.clear();}
     private void snapshot(){remember(state.toString());}
     private void changed(){invalidate();}
-    private void deselect(){selected=null;changed();}
+    private void deselect(){selected=null;layerIndex=0;changed();}
     public void loadSaved(){JSONObject j=parse(prefs.getString("saved",""));if(valid(j))state=j;deselect();}
     public boolean save(){String old=prefs.getString("saved",null);SharedPreferences.Editor e=prefs.edit();if(old!=null)e.putString("previous",old);return e.putString("saved",state.toString()).commit();}
     public void recover(){JSONObject j=parse(prefs.getString("previous",prefs.getString("saved","")));if(valid(j)){snapshot();state=j;deselect();}}
@@ -55,13 +56,13 @@ public final class NativeV11Canvas extends View {
     public void undo(){if(undo.isEmpty())return;redo.push(state.toString());state=parse(undo.pop());deselect();}
     public void redo(){if(redo.isEmpty())return;undo.push(state.toString());state=parse(redo.pop());deselect();}
     public boolean hasSelection(){return selected!=null;}
-    public String selectedText(){return selected==null?"":selected.optString("text");}
-    public void editText(String text){if(selected==null)return;snapshot();set(selected,"kind","text");set(selected,"text",text);changed();}
-    public void add(String kind,int variant){if(boxes().length()>=150)return;snapshot();JSONObject b=new JSONObject();set(b,"kind",kind);set(b,"variant",variant);set(b,"text",kind.equals("text")?"DJ88 BID":"");set(b,"x",35);set(b,"y",35);set(b,"w",25);set(b,"h",25);boxes().put(b);preview=false;selected=b;changed();}
-    public boolean isDiamond(){return selected!=null&&"diamond".equals(selected.optString("kind"));}
-    public int diamondValue(String field,int fallback){return isDiamond()?selected.optInt(field,fallback):fallback;}
+    public String selectedText(){JSONObject l=layer();return l==null?"":l.optString("text");}
+    public void editText(String text){JSONObject l=layer();if(l==null||!l.optString("kind").equals("text"))return;snapshot();set(l,"text",text);changed();}
+    public void add(String kind,int variant){if(boxes().length()>=150)return;snapshot();JSONObject b=new JSONObject();set(b,"kind",kind);set(b,"variant",variant);set(b,"text",kind.equals("text")?"DJ88 BID":"");set(b,"x",35);set(b,"y",35);set(b,"w",25);set(b,"h",25);boxes().put(b);preview=false;selected=b;layerIndex=0;changed();}
+    public boolean isDiamond(){JSONObject l=layer();return l!=null&&"diamond".equals(l.optString("kind"));}
+    public int diamondValue(String field,int fallback){return isDiamond()?layer().optInt(field,fallback):fallback;}
     public void beginPropertyEdit(){propertyBefore=state.toString();}
-    public void setDiamondValue(String field,int value){if(isDiamond()&&(field.equals("rim")||field.equals("glass"))){set(selected,field,Math.max(0,Math.min(100,value)));changed();}}
+    public void setDiamondValue(String field,int value){if(isDiamond()&&(field.equals("rim")||field.equals("glass"))){set(layer(),field,Math.max(0,Math.min(100,value)));changed();}}
     public void endPropertyEdit(){if(propertyBefore!=null&&!propertyBefore.equals(state.toString()))remember(propertyBefore);propertyBefore=null;}
     public void addDiamond(String key,float ratio){
         if(boxes().length()>=150||getWidth()<=0||getHeight()<=0||ratio<=0)return;
@@ -69,7 +70,7 @@ public final class NativeV11Canvas extends View {
         float h=Math.min(32f,32f*getWidth()/getHeight()/ratio),w=h*getHeight()/getWidth()*ratio;
         w=Math.max(2,w);h=Math.max(2,h);
         set(b,"x",(100-w)/2);set(b,"y",(100-h)/2);set(b,"w",w);set(b,"h",h);
-        boxes().put(b);preview=false;selected=b;changed();
+        boxes().put(b);preview=false;selected=b;layerIndex=0;changed();
     }
     public void delete(){if(selected==null)return;for(int i=0;i<boxes().length();i++)if(boxes().optJSONObject(i)==selected){snapshot();boxes().remove(i);break;}deselect();}
     public int pageCount(){return pages().length();}
@@ -84,10 +85,13 @@ public final class NativeV11Canvas extends View {
     private RectF rect(JSONObject b){float w=getWidth()/100f,h=getHeight()/100f,x=val(b,"x"),y=val(b,"y");return new RectF(x*w,y*h,(x+val(b,"w"))*w,(y+val(b,"h"))*h);}
     @Override protected void onDraw(Canvas c){super.onDraw(c);
         for(int i=0;i<boxes().length();i++){JSONObject b=boxes().optJSONObject(i);RectF r=rect(b);
-            if(b.optString("kind").equals("diamond"))art.draw(c,r,b.optString("preset"),b.optInt("glass",72),b.optInt("rim",100),false);
-            if(b.optString("kind").equals("text")){
-                c.save();c.clipRect(r);p.setColor(0xfffff3e8);p.setStyle(Paint.Style.FILL);p.setTextAlign(Paint.Align.CENTER);p.setTextSize(Math.max(dp(9),r.height()*.28f));String text=b.optString("text");while(p.measureText(text)>r.width()*.96f&&p.getTextSize()>dp(7))p.setTextSize(p.getTextSize()-1);c.drawText(text,r.centerX(),r.centerY()-(p.ascent()+p.descent())/2,p);c.restore();
+            JSONArray layers=activeLayers(b);
+            for(int li=0;li<layers.length();li++){JSONObject l=layers.optJSONObject(li);if(l==null)continue;RectF lr=layerRect(r,l);c.saveLayerAlpha(lr,Math.round((float)l.optDouble("opacity",1)*255));
+            if(l.optString("kind").equals("diamond"))art.draw(c,lr,l.optString("preset"),l.optInt("glass",72),l.optInt("rim",100),false);
+            if(l.optString("kind").equals("text")){
+                c.save();c.clipRect(lr);p.setColor(l.optInt("color",0xfffff3e8));p.setStyle(Paint.Style.FILL);p.setTextAlign(Paint.Align.CENTER);p.setTypeface(Typeface.create(l.optString("fontFamily","sans-serif"),Typeface.NORMAL));p.setTextSize(Math.max(dp(7),lr.height()*(float)l.optDouble("font",30)/100f));String text=l.optString("text");while(p.measureText(text)>lr.width()*.96f&&p.getTextSize()>dp(7))p.setTextSize(p.getTextSize()-1);c.drawText(text,lr.centerX(),lr.centerY()-(p.ascent()+p.descent())/2,p);c.restore();
             }
+            c.restore();}
             if(b==selected&&!preview){p.setColor(0xff5be2ef);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(dp(1.5f));c.drawRect(r,p);p.setColor(0xffed281c);p.setStrokeWidth(dp(2));float d=dp(5);for(float x:new float[]{r.left,r.right})for(float y:new float[]{r.top,r.bottom})c.drawRect(x-d,y-d,x+d,y+d,p);}
         }
     }
@@ -103,7 +107,7 @@ public final class NativeV11Canvas extends View {
                 edgeX=Math.abs(downX-r.left)<=d?-1:Math.abs(downX-r.right)<=d?1:0;edgeY=Math.abs(downY-r.top)<=d?-1:Math.abs(downY-r.bottom)<=d?1:0;
                 resize=edgeX!=0&&edgeY!=0;
             }
-            if(!resize){selected=null;for(int i=boxes().length()-1;i>=0;i--){JSONObject b=boxes().optJSONObject(i);if(rect(b).contains(downX,downY)){selected=b;break;}}}
+            if(!resize){selected=null;layerIndex=0;for(int i=boxes().length()-1;i>=0;i--){JSONObject b=boxes().optJSONObject(i);if(rect(b).contains(downX,downY)){selected=b;break;}}}
             if(selected==null){outside.run();changed();return true;}
             before=state.toString();x0=val(selected,"x");y0=val(selected,"y");w0=val(selected,"w");h0=val(selected,"h");drag=true;changed();return true;
         }
@@ -119,5 +123,49 @@ public final class NativeV11Canvas extends View {
             if(drag&&moved)remember(before);else if(selected==null&&action==MotionEvent.ACTION_UP){float dx=e.getX()-downX,dy=e.getY()-downY;if(Math.abs(dx)>dp(55)&&Math.abs(dx)>Math.abs(dy))goPage(pageIndex()+(dx<0?1:-1));}
             drag=false;pointer=-1;changed();return true;
         }return true;
+    }
+
+    // V11 structure: box -> groups -> active group -> ordered layers.
+    private JSONObject makeLayer(String kind){
+        JSONObject l=new JSONObject();set(l,"kind",kind);set(l,"name",kind.equals("text")?"Text liber":kind.equals("diamond")?"Diamond":"Container standard");set(l,"text",kind.equals("text")?"DJ88 BID":"");set(l,"x",0);set(l,"y",0);set(l,"w",100);set(l,"h",100);set(l,"font",30);set(l,"opacity",1);set(l,"fontFamily","sans-serif");return l;
+    }
+    private JSONObject makeGroup(JSONObject l){JSONObject g=new JSONObject();set(g,"name","Grup");set(g,"event","none");JSONArray layers=new JSONArray();if(l!=null)layers.put(l);set(g,"layers",layers);return g;}
+    private JSONArray groups(JSONObject b){
+        JSONArray g=b.optJSONArray("groups");if(g!=null&&g.length()>0)return g;
+        JSONObject l=makeLayer(b.optString("kind","container"));
+        for(String k:new String[]{"text","preset","glass","rim","variant"})if(b.has(k))set(l,k,b.opt(k));
+        g=new JSONArray().put(makeGroup(l));set(b,"groups",g);set(b,"active",0);return g;
+    }
+    private JSONObject activeGroup(JSONObject b){JSONArray g=groups(b);int i=Math.max(0,Math.min(b.optInt("active"),g.length()-1));return g.optJSONObject(i);}
+    private JSONArray activeLayers(JSONObject b){return activeGroup(b).optJSONArray("layers");}
+    private JSONObject layer(){if(selected==null)return null;return activeLayers(selected).optJSONObject(layerIndex);}
+    private RectF layerRect(RectF r,JSONObject l){float x=(float)l.optDouble("x",0),y=(float)l.optDouble("y",0),w=(float)l.optDouble("w",100),h=(float)l.optDouble("h",100);return new RectF(r.left+r.width()*x/100,r.top+r.height()*y/100,r.left+r.width()*(x+w)/100,r.top+r.height()*(y+h)/100);}
+    public int groupCount(){return selected==null?0:groups(selected).length();}
+    public int activeGroupIndex(){return selected==null?0:selected.optInt("active");}
+    public String groupName(int i){return groups(selected).optJSONObject(i).optString("name","Grup");}
+    public int layerCount(){return selected==null?0:activeLayers(selected).length();}
+    public int activeLayerIndex(){return layerIndex;}
+    public String layerName(int i){return activeLayers(selected).optJSONObject(i).optString("name");}
+    public String layerKind(){JSONObject l=layer();return l==null?"":l.optString("kind");}
+    public void chooseGroup(int i){if(i>=0&&i<groupCount()){set(selected,"active",i);layerIndex=0;changed();}}
+    public void chooseLayer(int i){if(i>=0&&i<layerCount()){layerIndex=i;changed();}}
+    public void addGroup(){if(selected==null||groupCount()>=30)return;snapshot();groups(selected).put(makeGroup(makeLayer("text")));chooseGroup(groupCount()-1);}
+    public void addLayer(String kind){if(selected==null||layerCount()>=100)return;snapshot();activeLayers(selected).put(makeLayer(kind));chooseLayer(layerCount()-1);}
+    public void replaceLayer(String kind){if(layer()==null)return;snapshot();try{activeLayers(selected).put(layerIndex,makeLayer(kind));}catch(JSONException e){throw new IllegalStateException(e);}changed();}
+    public void removeLayer(){if(layer()==null)return;snapshot();activeLayers(selected).remove(layerIndex);layerIndex=Math.max(0,layerCount()-1);changed();}
+    public void removeGroup(){if(selected==null)return;if(groupCount()==1){delete();return;}snapshot();groups(selected).remove(activeGroupIndex());chooseGroup(Math.min(activeGroupIndex(),groupCount()-1));}
+    private void swap(JSONArray ar,int i,int j){try{Object x=ar.get(i);ar.put(i,ar.get(j));ar.put(j,x);}catch(JSONException e){throw new IllegalStateException(e);}}
+    public void reorderLayer(int delta){int j=layerIndex+delta;if(layer()==null||j<0||j>=layerCount())return;snapshot();swap(activeLayers(selected),layerIndex,j);chooseLayer(j);}
+    public void reorderGroup(int delta){int i=activeGroupIndex(),j=i+delta;if(j<0||j>=groupCount())return;snapshot();swap(groups(selected),i,j);chooseGroup(j);}
+    public void renameGroup(String name){if(selected==null)return;snapshot();set(activeGroup(selected),"name",name);changed();}
+    public String layerString(String k,String fallback){JSONObject l=layer();return l==null?fallback:l.optString(k,fallback);}
+    public double layerNumber(String k,double fallback){JSONObject l=layer();return l==null?fallback:l.optDouble(k,fallback);}
+    public void setLayerString(String k,String value){if(layer()==null)return;snapshot();set(layer(),k,value);changed();}
+    public void setLayerNumber(String k,double value){JSONObject l=layer();if(l==null||Double.isNaN(value)||Double.isInfinite(value))return;snapshot();
+        if(k.equals("x")||k.equals("y"))value=Math.max(0,Math.min(97,value));
+        if(k.equals("w")||k.equals("h"))value=Math.max(3,Math.min(100,value));
+        if(k.equals("opacity"))value=Math.max(0,Math.min(1,value));
+        if(k.equals("font"))value=Math.max(8,Math.min(100,value));
+        set(l,k,value);set(l,"w",Math.min(l.optDouble("w",100),100-l.optDouble("x",0)));set(l,"h",Math.min(l.optDouble("h",100),100-l.optDouble("y",0)));changed();
     }
 }

@@ -188,8 +188,10 @@ public final class NativeV11Activity extends Activity {
             else addRow("Text liber",()->{final EditText e=new EditText(this);e.setText(scene.selectedText());new android.app.AlertDialog.Builder(this).setTitle("Text liber").setView(e).setNegativeButton("Cancel",null).setPositiveButton("OK",(d,w)->{scene.editText(e.getText().toString());closePanel();}).show();});
             addRow("Șterge",()->confirm("Ștergi containerul selectat?",()->{scene.delete();closePanel();}));
         }
-        addRow("Straturi și grupuri",null);
-        addRow("Proprietăți avansate",null);
+        if(scene.hasSelection()){
+            addRow("Layers widget",this::showLayers);
+            addRow("Proprietăți strat / grup · BID",this::showLayerProperties);
+        }
     }
 
     private void closeDiamondTray(){if(diamondTray!=null){root.removeView(diamondTray);diamondTray=null;}}
@@ -241,5 +243,54 @@ public final class NativeV11Activity extends Activity {
             @Override public void onProgressChanged(SeekBar s,int progress,boolean fromUser){if(fromUser){scene.setDiamondValue(field,progress);text.setText(label+" "+progress+"%");}}
             @Override public void onStopTrackingTouch(SeekBar s){scene.endPropertyEdit();}
         });
+    }
+
+    private void showLayers(){
+        newPanel();addRow("Layers widget",null);
+        if(!scene.hasSelection())return;
+        addRow("＋ Adaugă strat",()->chooseLayerType(false));
+        for(int i=0;i<scene.layerCount();i++){final int index=i;addRow((i==scene.activeLayerIndex()?"✓ ":"")+scene.layerName(i),()->{scene.chooseLayer(index);showLayers();});}
+        addRow("↑",()->{scene.reorderLayer(-1);showLayers();});addRow("↓",()->{scene.reorderLayer(1);showLayers();});
+        addRow("⇄ Înlocuiește stratul",()->chooseLayerType(true));
+        addRow("✕ Șterge stratul",()->confirm("Ștergi stratul selectat?",()->{scene.removeLayer();showLayers();}));
+        addRow("Proprietăți strat / grup · BID",this::showLayerProperties);
+        showGroupStrip();
+    }
+    private void chooseLayerType(boolean replace){
+        newPanel();addRow("‹",this::showLayers);
+        addRow("Text liber",()->{if(replace)scene.replaceLayer("text");else scene.addLayer("text");showLayers();});
+        addRow("Container standard",()->{if(replace)scene.replaceLayer("container");else scene.addLayer("container");showLayers();});
+        addRow("Alte tipuri — încă neportate ca straturi",null);
+    }
+    private void showGroupStrip(){
+        closeDiamondTray();diamondTray=new FrameLayout(this);diamondTray.setBackground(glass(false));diamondTray.setClickable(true);
+        HorizontalScrollView scroll=new HorizontalScrollView(this);LinearLayout strip=new LinearLayout(this);strip.setOrientation(LinearLayout.HORIZONTAL);scroll.addView(strip);
+        for(int i=0;i<scene.groupCount();i++){final int index=i;groupButton(strip,(i==scene.activeGroupIndex()?"✓ ":"")+scene.groupName(i)+" "+(i+1),()->{scene.chooseGroup(index);showLayers();});}
+        groupButton(strip,"＋ Grup",()->{scene.addGroup();showLayers();});groupButton(strip,"←",()->{scene.reorderGroup(-1);showLayers();});groupButton(strip,"→",()->{scene.reorderGroup(1);showLayers();});
+        groupButton(strip,"✕ Grup",()->confirm(scene.groupCount()==1?"Ștergi ultima grupă și căsuța?":"Ștergi grupul selectat?",()->{scene.removeGroup();if(scene.hasSelection())showLayers();else closePanel();}));
+        diamondTray.addView(scroll,new FrameLayout.LayoutParams(-1,-1));root.addView(diamondTray);positionDiamondTray();for(View v:controls.values())v.bringToFront();
+    }
+    private void groupButton(LinearLayout parent,String name,Runnable action){
+        Button b=new Button(this);b.setText(name);b.setAllCaps(false);b.setTextColor(0xffeefaff);b.setBackground(glass(true));b.setOnClickListener(v->action.run());LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,-1);lp.rightMargin=dp(5);parent.addView(b,lp);
+    }
+    private void textField(String title,String value,java.util.function.Consumer<String> action){
+        addRow(title+" · "+value,()->{EditText e=new EditText(this);e.setText(value);new android.app.AlertDialog.Builder(this).setTitle(title).setView(e).setNegativeButton("Cancel",null).setPositiveButton("OK",(d,w)->{action.accept(e.getText().toString());showLayerProperties();}).show();});
+    }
+    private void showLayerProperties(){
+        newPanel();addRow("‹",this::showLayers);if(!scene.hasSelection())return;
+        textField("Nume grup",scene.groupName(scene.activeGroupIndex()),scene::renameGroup);
+        if(scene.layerCount()==0)return;
+        textField("Name",scene.layerString("name",""),v->scene.setLayerString("name",v));
+        if(scene.layerKind().equals("text"))textField("Text liber",scene.selectedText(),scene::editText);
+        for(String k:new String[]{"x","y","w","h","font","opacity"}){
+            String label=k.equals("font")?"Dimensiune text":k.equals("opacity")?"Transparență":k.toUpperCase()+" %";
+            textField(label,Double.toString(scene.layerNumber(k,k.equals("w")||k.equals("h")?100:k.equals("font")?30:k.equals("opacity")?1:0)),v->{try{scene.setLayerNumber(k,Double.parseDouble(v.replace(',','.')));}catch(NumberFormatException ex){notice("Valoare numerică invalidă");}});
+        }
+        addRow("Font",()->new android.app.AlertDialog.Builder(this).setTitle("Font").setItems(new String[]{"system-ui","serif","monospace","sans-serif"},(d,i)->{scene.setLayerString("fontFamily",new String[]{"sans-serif","serif","monospace","sans-serif"}[i]);showLayerProperties();}).show());
+        if(scene.isDiamond())addRow("Diamond · Proprietăți",this::showDiamondProperties);
+        addRow("Activare grup la eveniment — neportată",null);
+        addRow("Show the widget when — neportată",null);
+        addRow("Choose what to launch — neportată",null);
+        addRow("OK",this::closePanel);
     }
 }
