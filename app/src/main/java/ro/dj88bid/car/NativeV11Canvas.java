@@ -26,8 +26,8 @@ public final class NativeV11Canvas extends View {
     private int pointer=-1;
     private float downX,downY,x0,y0,w0,h0;
     private String before;
-    public NativeV11Canvas(Context ctx,Runnable outside,NativeV11Art art,ActionHandler actions,NativeV11Instruments instruments){
-        super(ctx);this.outside=outside;this.art=art;this.images=new NativeV11Images(ctx);this.animations=new NativeV11Animations(ctx,this);this.actions=actions;this.instruments=instruments;prefs=ctx.getSharedPreferences("dj88_v11_native_theme",Context.MODE_PRIVATE);state=fresh();setFocusable(true);
+    public NativeV11Canvas(Context ctx,Runnable outside,NativeV11Art art,ActionHandler actions,NativeV11Instruments instruments,NativeV11TextureCache textures){
+        super(ctx);this.outside=outside;this.art=art;this.images=new NativeV11Images(ctx,textures);this.animations=new NativeV11Animations(ctx,this);this.actions=actions;this.instruments=instruments;prefs=ctx.getSharedPreferences("dj88_v11_native_theme",Context.MODE_PRIVATE);state=fresh();setFocusable(true);
     }
     private static void set(JSONObject j,String key,Object value){try{j.put(key,value);}catch(JSONException ex){throw new IllegalStateException(ex);}}
     private static JSONObject parse(String s){try{return new JSONObject(s);}catch(Exception ex){return null;}}
@@ -116,7 +116,7 @@ public final class NativeV11Canvas extends View {
                 p.setTextSize(dp(10));c.drawText("Deschide aplicația",r.centerX(),r.centerY()+dp(14),p);c.restore();
             }
             JSONArray layers=activeLayers(b);
-            for(int li=0;li<layers.length();li++){JSONObject l=layers.optJSONObject(li);if(l==null)continue;String show=l.optString("show","none");if(preview&&!eventMatches(show))continue;RectF lr=layerRect(r,l);c.saveLayerAlpha(lr,Math.round((float)l.optDouble("opacity",1)*255));
+            for(int li=0;li<layers.length();li++){JSONObject l=layers.optJSONObject(li);if(l==null)continue;String show=l.optString("show","none");if(preview&&!eventMatches(show))continue;RectF lr=layerRect(r,l);int alpha=Math.max(0,Math.min(255,Math.round((float)l.optDouble("opacity",1)*255)));if(alpha==0)continue;if(alpha==255){c.save();c.clipRect(lr);}else c.saveLayerAlpha(lr,alpha);
             if(!images.draw(c,lr,l.optString("imageKey"),l.optString("imageFit","contain"),255)&&!drawOriginalDesign(c,lr,l.optString("designAsset"))){
             if(NativeV11Instruments.supports(l.optString("kind")))instruments.draw(c,lr,l.optString("kind"),theme(),l.optInt("variant"),l.optInt("color",resolvedColor("text")));
             drawDecoration(c,lr,l);

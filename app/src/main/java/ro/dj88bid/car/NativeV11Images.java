@@ -12,10 +12,8 @@ final class NativeV11Images {
     private static final long MAX_BYTES=20000000L, MAX_PIXELS=8000000L;
     private final Context context;
     private final File dir;
-    private final LruCache<String,Bitmap> bitmaps=new LruCache<String,Bitmap>(32*1024*1024){
-        @Override protected int sizeOf(String key,Bitmap b){return b.getByteCount();}
-    };
-    NativeV11Images(Context c){context=c;dir=new File(c.getFilesDir(),"v11-images");}
+    private final NativeV11TextureCache cache;
+    NativeV11Images(Context c,NativeV11TextureCache cache){context=c;this.cache=cache;dir=new File(c.getFilesDir(),"v11-images");}
     String importImage(Uri uri)throws Exception{
         if(!dir.isDirectory()&&!dir.mkdirs())throw new IOException("Stocare indisponibilă");
         File tmp=File.createTempFile("import-",".tmp",dir);
@@ -37,10 +35,7 @@ final class NativeV11Images {
     }
     private Bitmap load(String key){
         if(!key.matches("[a-f0-9]{64}"))return null;
-        Bitmap b=bitmaps.get(key);if(b!=null)return b;
-        File file=new File(dir,key);if(!file.isFile())return null;
-        try{BitmapFactory.Options opt=new BitmapFactory.Options();opt.inScaled=false;opt.inPreferredConfig=Bitmap.Config.ARGB_8888;opt.inSampleSize=1;
-            b=BitmapFactory.decodeFile(file.getPath(),opt);if(b!=null)bitmaps.put(key,b);return b;}catch(RuntimeException|OutOfMemoryError ex){return null;}
+        File file=new File(dir,key);return file.isFile()?cache.imported(file,key):null;
     }
     static RectF fit(RectF r,int w,int h,String mode){
         if(w<=0||h<=0||"fill".equals(mode))return new RectF(r);

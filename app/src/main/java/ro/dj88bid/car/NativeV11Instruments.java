@@ -10,7 +10,7 @@ import java.text.SimpleDateFormat;
 import java.nio.charset.StandardCharsets;
 final class NativeV11Instruments {
  private final Context ctx;
- private JSONObject index,layouts,gauges;
+ private JSONObject index,layouts,gauges,originals;
  private Location fix;
  private final V11AndroidMedia media;
  private final V11AndroidSystem system;
@@ -22,8 +22,8 @@ final class NativeV11Instruments {
  private long songEventUntil;
  private long stableSince=-1;
  private final Paint p=new Paint(3);
- private final LruCache<String,Bitmap> cache=new LruCache<String,Bitmap>(20*1024*1024){protected int sizeOf(String k,Bitmap b){return b.getByteCount();}};
- NativeV11Instruments(Context c){ctx=c;media=new V11AndroidMedia(c);system=new V11AndroidSystem(c);sys=new V11SystemSnapshot(null,null,-1,-1,-1,-1,-1);index=read("instrument-index.json");layouts=read("instrument-layouts.json");gauges=read("instrument-gauge.json");}
+ private final NativeV11TextureCache cache;
+ NativeV11Instruments(Context c,NativeV11TextureCache cache){ctx=c;this.cache=cache;originals=read("original-assets.json");media=new V11AndroidMedia(c);system=new V11AndroidSystem(c);sys=new V11SystemSnapshot(null,null,-1,-1,-1,-1,-1);index=read("instrument-index.json");layouts=read("instrument-layouts.json");gauges=read("instrument-gauge.json");}
  private static final Set<String> SUPPORTED=new HashSet<>(Arrays.asList("d_analog_clock","d_clock","d_data","s_analog_speed","s_speed","speedometer","speed_fon","n_altitude","n_compass",
  "p_prew","p_play","p_next","p_album","p_album_tv","p_song_tv","p_progress","p_time_start_tv","p_vol_min","p_vol_max","p_player",
  "c_average_speed","c_odometr","c_speed_max","c_time_all","c_time_stop","c_time_work","a_bluetooth","a_wi_fi","a_battery","a_light"));
@@ -48,7 +48,7 @@ final class NativeV11Instruments {
  boolean moving(){return fix!=null&&fix.getSpeed()>1f;}
  boolean stationary(){return fix!=null&&stableSince>=0&&android.os.SystemClock.elapsedRealtime()-stableSince>=3000;}
  private JSONObject read(String name){try(InputStream in=ctx.getAssets().open("v11_native/"+name)){ByteArrayOutputStream o=new ByteArrayOutputStream();byte[] b=new byte[4096];int n;while((n=in.read(b))!=-1)o.write(b,0,n);return new JSONObject(new String(o.toByteArray(),StandardCharsets.UTF_8));}catch(Exception e){return new JSONObject();}}
- private Bitmap bitmap(String key){String name=index.optString(key);if(name.isEmpty()&&key.startsWith("icons/")){JSONObject originals=read("original-assets.json");name=originals.optString("CLP11/"+key.substring(6));}if(name.isEmpty()||name.endsWith(".svg"))return null;Bitmap b=cache.get(name);if(b!=null)return b;try(InputStream in=ctx.getAssets().open("v11_native/"+name)){b=BitmapFactory.decodeStream(in);if(b!=null)cache.put(name,b);return b;}catch(IOException e){return null;}}
+ private Bitmap bitmap(String key){String name=index.optString(key);if(name.isEmpty()&&key.startsWith("icons/"))name=originals.optString("CLP11/"+key.substring(6));return cache.asset(ctx,name);}
  private JSONArray sourceImages(String id,int theme,int v){JSONObject l=layouts.optJSONObject(theme+":"+id+":"+v);return l==null?null:l.optJSONArray("images");}
  boolean hasSourceArtwork(String id,int theme,int v){JSONArray a=sourceImages(id,theme,v);if(a==null)return false;for(int k=0;k<a.length();k++){JSONObject x=a.optJSONObject(k);if(x!=null&&bitmap("icons/"+x.optString("name"))!=null)return true;}return false;}
  void drawSourcePreview(Canvas c,RectF r,String id,int theme,int v){

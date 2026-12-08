@@ -26,6 +26,7 @@ public final class NativeV11Activity extends Activity {
     private final android.os.Handler ticks=new android.os.Handler(android.os.Looper.getMainLooper());
     private final Runnable tick=new Runnable(){public void run(){if(instruments!=null)instruments.poll();if(scene!=null)scene.invalidate();ticks.postDelayed(this,1000);}};
     private NativeV11Art art;
+    private final NativeV11TextureCache textures=new NativeV11TextureCache();
     private FrameLayout diamondTray;
     private JSONObject diamondModels;
     private String diamondGroup="Principale";
@@ -52,10 +53,10 @@ public final class NativeV11Activity extends Activity {
             catalog=new JSONObject(new String(out.toByteArray(),StandardCharsets.UTF_8));
         }catch(Exception e){Toast.makeText(this,"Catalogul V11 indisponibil",Toast.LENGTH_LONG).show();finish();return;}
         root.addView(artwork,new FrameLayout.LayoutParams(-1,-1));
-        art=new NativeV11Art(this);
+        art=new NativeV11Art(this,textures);
         try{diamondModels=art.readModels();}catch(Exception e){notice("Catalog Diamond indisponibil");finish();return;}
-        instruments=new NativeV11Instruments(this);
-        scene=new NativeV11Canvas(this,()->closePanel(),art,this::runNativeAction,instruments);
+        instruments=new NativeV11Instruments(this,textures);
+        scene=new NativeV11Canvas(this,()->closePanel(),art,this::runNativeAction,instruments,textures);
         gps=new NativeV11Gps(this,fix->{instruments.setFix(fix);scene.invalidate();});
         root.addView(scene,new FrameLayout.LayoutParams(-1,-1));
         scene.loadSaved();
@@ -657,4 +658,8 @@ public final class NativeV11Activity extends Activity {
         addPreviewRow("Snow · WebP original","CLP11/snow",()->{scene.selectWallpaper("CLP11/livesnow");closePanel();});
         if(android.os.Build.VERSION.SDK_INT<28)addRow("Android sub API 28: imagine statică",null);
     }
+
+    @Override public void onTrimMemory(int level){super.onTrimMemory(level);textures.trim(level);}
+    @Override public void onLowMemory(){super.onLowMemory();textures.clear();}
+    @Override protected void onDestroy(){textures.clear();super.onDestroy();}
 }
