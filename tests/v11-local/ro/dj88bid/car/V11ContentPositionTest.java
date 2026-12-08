@@ -19,6 +19,17 @@ public final class V11ContentPositionTest {
                 eq(V11ContentPosition.nudge(lo,size,-1,pixels),lo);
             }
         }
+        for(double size:new double[]{3,30,60,99,100}){
+            for(double offset:new double[]{.5,1,2}){if(offset>size-Math.min(10,size/2))continue;
+                double right=100-size+offset,left=-offset;
+                eq(V11ContentPosition.fitStart(right,size),right);
+                eq(V11ContentPosition.fitEnd(right,size),100);
+                eq(V11ContentPosition.fitEnd(right,size)-V11ContentPosition.fitStart(right,size),size-offset);
+                eq(V11ContentPosition.fitStart(left,size),0);
+                eq(V11ContentPosition.fitEnd(left,size),size-offset);
+                eq(V11ContentPosition.fitEnd(0,size)-V11ContentPosition.fitStart(0,size),size);
+            }
+        }
         ok(!V11ContentPosition.valid(Double.NaN,100));ok(!V11ContentPosition.valid(0,101));
         System.out.println("TOTAL "+checks+" PASS");
     }
