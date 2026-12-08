@@ -39,6 +39,7 @@ final class NativeV11Instruments {
  private final V11AndroidMedia media;
  private final V11AndroidSystem system;
  private final V11TripMetrics trip=new V11TripMetrics();
+ private final V11SpeedSamples speedSamples=new V11SpeedSamples();
  private V11MediaSnapshot playback=V11MediaSnapshot.unavailable(false);
  private V11SystemSnapshot sys;
  private Bitmap cover;
@@ -51,7 +52,7 @@ final class NativeV11Instruments {
  NativeV11Instruments(Context c,NativeV11TextureCache cache){ctx=c;this.cache=cache;originals=read("original-assets.json");media=new V11AndroidMedia(c);system=new V11AndroidSystem(c);sys=new V11SystemSnapshot(null,null,-1,-1,-1,-1,-1);index=read("instrument-index.json");layouts=read("instrument-layouts.json");gauges=read("instrument-gauge.json");}
  private static final Set<String> SUPPORTED=new HashSet<>(Arrays.asList("d_analog_clock","d_clock","d_data","s_analog_speed","s_speed","speedometer","speed_fon","n_altitude","n_compass","n_navigation","n_address","n_sputnik","n_inclinometr","w_weather","sys_weather",
  "p_prew","p_play","p_next","p_album","p_album_tv","p_song_tv","p_progress","p_time_start_tv","p_vol_min","p_vol_max","p_player",
- "c_average_speed","c_odometr","c_speed_max","c_time_all","c_time_stop","c_time_work","a_bluetooth","a_wi_fi","a_battery","a_light"));
+ "s_diagram","c_0_60_time","c_0_100_time","c_0_150_time","c_1_4_time","c_average_speed","c_odometr","c_speed_max","c_time_all","c_time_stop","c_time_work","a_bluetooth","a_wi_fi","a_battery","a_light"));
  static boolean supports(String k){return SUPPORTED.contains(k);}
  void poll(){
   playback=media.snapshot();sys=system.snapshot();
@@ -65,11 +66,11 @@ final class NativeV11Instruments {
  List<String> players(){return media.playerPackages();}
  String activePlayer(){return media.activePackage();}
  boolean songChanged(){return playback.available&&android.os.SystemClock.elapsedRealtime()<songEventUntil;}
- void resetTrip(){trip.reset();}
+ void resetTrip(){trip.reset();speedSamples.reset();}
  boolean command(String id,double fraction){boolean ok=id.equals("p_vol_min")||id.equals("p_vol_max")?media.volume(id):media.command(id,fraction);poll();return ok;}
  static boolean clickable(String id){return Arrays.asList("n_navigation","p_prew","p_play","p_next","p_progress","p_vol_min","p_vol_max","p_player","a_bluetooth","a_wi_fi","a_light").contains(id);}
 
- void setFix(Location l){fix=l;if(l==null)trip.invalidateFix();else trip.accept(l.getElapsedRealtimeNanos()/1000000L,l.getSpeed());if(l==null||l.getSpeed()>.3f)stableSince=-1;else if(stableSince<0)stableSince=android.os.SystemClock.elapsedRealtime();}
+ void setFix(Location l){fix=l;if(l==null){trip.invalidateFix();speedSamples.invalidate();}else{long stamp=l.getElapsedRealtimeNanos()/1000000L;trip.accept(stamp,l.getSpeed());speedSamples.accept(stamp,l.getSpeed());}if(l==null||l.getSpeed()>.3f)stableSince=-1;else if(stableSince<0)stableSince=android.os.SystemClock.elapsedRealtime();}
  private boolean freshFix(){if(fix==null)return false;long age=android.os.SystemClock.elapsedRealtimeNanos()-fix.getElapsedRealtimeNanos();return age>=0&&age<=4000000000L;}
  boolean moving(){return freshFix()&&fix.getSpeed()>1f;}
  boolean stationary(){return freshFix()&&fix.getSpeed()<=.3f&&stableSince>=0&&android.os.SystemClock.elapsedRealtime()-stableSince>=3000;}
@@ -115,6 +116,16 @@ final class NativeV11Instruments {
   c.drawRoundRect(new RectF(r.left,y,r.right,y+h),h/2,h/2,p);p.setColor(color);c.drawRoundRect(new RectF(r.left,y,r.left+(float)(r.width()*progress),y+h),h/2,h/2,p);break;}
  case "p_player":text(c,new RectF(r.left,r.top,r.right,r.top+r.height()*.45f),playback.title.isEmpty()?"Audio Player":playback.title,color,.5f);
   text(c,new RectF(r.left,r.top+r.height()*.45f,r.right,r.bottom),playback.available?(playback.playing?"Ⅱ":"▶")+"  "+V11SystemSnapshot.mediaTime(playback.position):"—",color,.5f);break;
+ case "c_0_60_time":case "c_0_100_time":case "c_0_150_time":case "c_1_4_time":{
+  double value=speedSamples.result(id);
+  String label=id.equals("c_1_4_time")?"1/4 mile":id.equals("c_0_60_time")?"0–60 km/h":id.equals("c_0_100_time")?"0–100 km/h":"0–150 km/h";
+  RectF top=new RectF(r.left,r.top,r.right,r.top+r.height()*.4f),bottom=new RectF(r.left,top.bottom,r.right,r.bottom);
+  text(c,top,label,color,.7f);text(c,bottom,Double.isFinite(value)?String.format(Locale.ROOT,"~%.1f s",value):"—",color,.72f);break;}
+ case "s_diagram":{
+  double value=freshFix()?speedSamples.acceleration():Double.NaN;
+  RectF top=new RectF(r.left,r.top,r.right,r.top+r.height()*.55f),bottom=new RectF(r.left,top.bottom,r.right,r.bottom);
+  text(c,top,Double.isFinite(value)?String.format(Locale.ROOT,"%+.2f m/s²",value):"—",color,.62f);
+  text(c,bottom,"Accelerație GPS estimată",color,.46f);break;}
  case "c_average_speed":case "c_odometr":case "c_speed_max":case "c_time_all":case "c_time_stop":case "c_time_work":
   text(c,r,V11SystemSnapshot.tripValue(trip,id),color,.48f);break;
  case "a_bluetooth":case "a_wi_fi":case "a_battery":case "a_light":{
