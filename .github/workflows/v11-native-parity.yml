@@ -7,6 +7,7 @@ on:
       - 'app/src/main/java/ro/dj88bid/car/NativeV11*.java'
       - 'app/src/main/java/ro/dj88bid/car/V11AdaptiveLayout.java'
       - 'tests/v11-local/**'
+      - 'tools/extract_v11_native.py'
       - '.github/workflows/v11-native-parity.yml'
 permissions:
   contents: read
@@ -70,6 +71,16 @@ jobs:
           with zipfile.ZipFile(sys.argv[1]) as apk:
               for name,expected in manifest.items():
                   assert hashlib.sha256(apk.read("assets/v11_native/"+name)).hexdigest()==expected,name
+          PY
+          python3 - "$APK" <<'PY'
+          import hashlib,json,zipfile,sys
+          from pathlib import Path
+          manifest=json.loads(Path("app/src/main/assets/v11_native/favorite-icons-sha256.json").read_text())
+          assert len(manifest)==19
+          with zipfile.ZipFile(sys.argv[1]) as apk:
+              for name,expected in manifest.items():
+                  assert hashlib.sha256(apk.read("assets/v11_native/"+name)).hexdigest()==expected,name
+          print("PASS: 19 original V11 favorite icons byte-identical")
           PY
           cp "$APK" dist/DJ88-V11-native-visual-fix-TEST.apk
       - uses: actions/upload-artifact@v4
