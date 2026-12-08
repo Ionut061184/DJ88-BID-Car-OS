@@ -436,6 +436,7 @@ public final class NativeV11Activity extends Activity {
             }
         }
         textField("Culoare individuală strat",String.format(java.util.Locale.ROOT,"#%06X",scene.individualColor()&0xffffff),v->{try{scene.setIndividualColor(Color.parseColor(v));}catch(Exception e){notice("Culoare invalidă");}});
+        if(scene.layerKind().equals("animation")||scene.layerKind().equals("o_animation"))addRow("Animație · reglaje",this::showAnimationSettings);
         addRow("Imagine originală / iconiță",()->pickImage(PICK_LAYER));
         addRow("Încadrare imagine · "+scene.layerString("imageFit","contain"),()->new android.app.AlertDialog.Builder(this).setTitle("Imagine").setItems(new String[]{"Păstrează integral","Umple containerul"},(dlg,n)->{scene.setLayerString("imageFit",n==0?"contain":"cover");showLayerProperties();}).show());
         addRow("Elimină imaginea stratului",()->{scene.clearLayerImage();showLayerProperties();});
@@ -932,6 +933,15 @@ public final class NativeV11Activity extends Activity {
         addRow("Bending · "+scene.layerString("bend","none"),()->new android.app.AlertDialog.Builder(this).setTitle("Bending").setItems(new String[]{"None","Left","Right"},(d,i)->{scene.setLayerString("bend",new String[]{"none","left","right"}[i]);showFavoriteLayout();}).show());
         boxField("Angle of bending · 0–60°",Double.toString(scene.layerNumber("angle",0)),v->{try{double x=Double.parseDouble(v.replace(',','.'));if(Double.isFinite(x))scene.setLayerNumber("angle",Math.max(0,Math.min(60,x)));}catch(NumberFormatException e){notice("Unghi invalid");}},this::showFavoriteLayout);
         addRow("Derulare: glisează în container în modul previzualizare.",null);
+        addRow("OK",this::closePanel);
+    }
+    private void showAnimationSettings(){
+        newPanel();addRow("‹ Înapoi",this::showLayerProperties);
+        addRow("Animație · "+scene.layerString("animationMode","static"),()->new android.app.AlertDialog.Builder(this).setTitle("Animație decorativă").setItems(new String[]{"Static","Val","Puls","Frog · original V11"},(d,i)->{scene.setLayerString("animationMode",new String[]{"static","wave","pulse","frog"}[i]);showAnimationSettings();}).show());
+        if(!scene.layerString("animationMode","static").equals("frog")){
+            String[] keys={"animationSpeed","animationAmplitude","animationBars"},labels={"Viteză 0,25–4×","Amplitudine 0–100%","Număr bare 4–40"};double[] defaults={1,70,20},min={.25,0,4},max={4,100,40};
+            for(int i=0;i<keys.length;i++){final int j=i;boxField(labels[j],Double.toString(scene.layerNumber(keys[j],defaults[j])),v->{try{double n=Double.parseDouble(v.replace(',','.'));if(Double.isFinite(n))scene.setLayerNumber(keys[j],Math.max(min[j],Math.min(max[j],n)));}catch(NumberFormatException e){notice("Valoare invalidă");}},this::showAnimationSettings);}
+        }else addRow("WebP original · animație pe Android 9+; imagine statică pe versiunile mai vechi.",null);
         addRow("OK",this::closePanel);
     }
     private void showIconGallery(int index){
