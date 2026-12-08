@@ -18,3 +18,25 @@ dest.mkdir(parents=True,exist_ok=True)
 (dest/"facade.webp").write_bytes(art)
 (dest/"catalog.json").write_text(json.dumps(catalog,ensure_ascii=False),encoding="utf-8")
 print("Verified exact V11 facade and 66 base catalog entries; no HTML editor in these assets.")
+
+# Preserve the original Diamond artwork as separate layers.
+diamond=json.JSONDecoder().raw_decode(source.split("const d1924Assets=",1)[1])[0]
+if len(diamond)!=38: raise SystemExit("Unexpected Diamond catalog")
+metadata={}
+hashes={}
+for key, model in diamond.items():
+    if not re.fullmatch(r"[a-z0-9_]+",key): raise SystemExit("Invalid asset name")
+    metadata[key]={k:v for k,v in model.items() if k not in ("rim","glass")}
+    for layer in ("glass","rim"):
+        prefix, encoded=model[layer].split(",",1)
+        if prefix!="data:image/png;base64": raise SystemExit("Unexpected Diamond format")
+        raw=base64.b64decode(encoded,validate=True)
+        if not raw.startswith(b"\x89PNG\r\n\x1a\n"): raise SystemExit("Invalid PNG")
+        filename=f"diamond/{key}_{layer}.png"
+        target=dest/filename
+        target.parent.mkdir(exist_ok=True)
+        target.write_bytes(raw)
+        hashes[filename]=hashlib.sha256(raw).hexdigest()
+(dest/"diamond.json").write_text(json.dumps(metadata,ensure_ascii=False),encoding="utf-8")
+(dest/"diamond-sha256.json").write_text(json.dumps(hashes),encoding="utf-8")
+print("38 Diamond models, 76 original PNG layers extracted and hashed.")

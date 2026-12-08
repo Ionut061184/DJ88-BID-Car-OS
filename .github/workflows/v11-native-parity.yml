@@ -1,4 +1,4 @@
-name: V11 native parity stage 1 (test only)
+name: V11 native parity (test only)
 on:
   push:
     branches: [edit-theme-v11-native-parity]
@@ -29,9 +29,20 @@ jobs:
           unzip -p "$APK" assets/v11_native/facade.webp > dist/facade.webp
           echo "12585022ea5ae74141b6fbbaae51d450916df0425e746dc2904bd624d758b275  dist/facade.webp" | sha256sum -c -
           unzip -p "$APK" assets/v11_native/catalog.json > dist/catalog.json
-          cp "$APK" dist/DJ88-V11-native-stage1-TEST.apk
+          python3 - "$APK" <<'PY'
+          import hashlib,json,zipfile,sys
+          from pathlib import Path
+          base=Path("app/src/main/assets/v11_native")
+          manifest=json.loads((base/"diamond-sha256.json").read_text())
+          assert len(manifest)==76
+          with zipfile.ZipFile(sys.argv[1]) as apk:
+              for name,expected in manifest.items():
+                  assert hashlib.sha256(apk.read("assets/v11_native/"+name)).hexdigest()==expected,name
+          print("PASS: all 76 Diamond PNG layers byte-identical inside APK")
+          PY
+          cp "$APK" dist/DJ88-V11-native-stage3-TEST.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: V11-native-stage1-TEST-not-final
+          name: V11-native-stage3-TEST-not-final
           path: dist/*
           if-no-files-found: error

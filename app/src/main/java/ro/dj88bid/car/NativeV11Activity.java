@@ -21,6 +21,10 @@ public final class NativeV11Activity extends Activity {
     private final Map<String,View> controls=new LinkedHashMap<>();
     private boolean full=true;
     private NativeV11Canvas scene;
+    private NativeV11Art art;
+    private FrameLayout diamondTray;
+    private JSONObject diamondModels;
+    private String diamondGroup="Principale";
     private int dp(float v){return Math.round(v*getResources().getDisplayMetrics().density);}
     @Override public void onCreate(Bundle state){
         super.onCreate(state);
@@ -39,7 +43,9 @@ public final class NativeV11Activity extends Activity {
             catalog=new JSONObject(new String(out.toByteArray(),StandardCharsets.UTF_8));
         }catch(Exception e){Toast.makeText(this,"Catalogul V11 indisponibil",Toast.LENGTH_LONG).show();finish();return;}
         root.addView(artwork,new FrameLayout.LayoutParams(-1,-1));
-        scene=new NativeV11Canvas(this,()->closePanel());
+        art=new NativeV11Art(this);
+        try{diamondModels=art.readModels();}catch(Exception e){notice("Catalog Diamond indisponibil");finish();return;}
+        scene=new NativeV11Canvas(this,()->closePanel(),art);
         root.addView(scene,new FrameLayout.LayoutParams(-1,-1));
         scene.loadSaved();
         hot("Undo",()->scene.undo(),true);
@@ -83,13 +89,14 @@ public final class NativeV11Activity extends Activity {
         int a=dp(44);
         place(controls.get("left"),0,(h-a)/2,a,a);place(controls.get("right"),w-a,(h-a)/2,a,a);place(controls.get("bottom"),(w-a)/2,h-a,a,a);
         if(panel!=null)positionPanel();
+        if(diamondTray!=null)positionDiamondTray();
     }
     private void applyFullscreen(){
         getWindow().getDecorView().setSystemUiVisibility(full?5894:0);
     }
     @Override public void onWindowFocusChanged(boolean f){super.onWindowFocusChanged(f);if(f)applyFullscreen();}
     @Override public void onBackPressed(){if(panel!=null)closePanel();else super.onBackPressed();}
-    private void closePanel(){if(panel!=null){root.removeView(panel);panel=null;}edge="";refreshArrows();}
+    private void closePanel(){if(panel!=null){root.removeView(panel);panel=null;}closeDiamondTray();edge="";refreshArrows();}
     private void refreshArrows(){for(String n:new String[]{"left","right","bottom"})controls.get(n).invalidate();}
     private void toggle(String name){if(edge.equals(name)){closePanel();return;}closePanel();edge=name;
         if(name.equals("left"))showCategories();
@@ -104,6 +111,7 @@ public final class NativeV11Activity extends Activity {
         g.setCornerRadius(dp(button?9:16));g.setStroke(dp(button?1:2),button?0xff8e9ba2:0xffbda68d);return g;
     }
     private void newPanel(){
+        closeDiamondTray();
         if(panel!=null)root.removeView(panel);
         panel=new FrameLayout(this);panel.setBackground(glass(false));panel.setPadding(dp(8),dp(8),dp(8),dp(8));panel.setClickable(true);
         ScrollView scroll=new ScrollView(this);rows=new LinearLayout(this);rows.setOrientation(LinearLayout.VERTICAL);scroll.addView(rows);panel.addView(scroll,new FrameLayout.LayoutParams(-1,-1));root.addView(panel);positionPanel();
@@ -123,6 +131,7 @@ public final class NativeV11Activity extends Activity {
     }
     private void showCategories(){
         newPanel();Iterator<String> it=catalog.keys();while(it.hasNext()){String k=it.next();addRow(k,()->showTypes(k));}
+        addRow("Diamond",()->{diamondGroup="Principale";showDiamond();});
     }
     private void showTypes(String key){
         newPanel();addRow("‹ Înapoi",this::showCategories);addRow(key,null);
@@ -173,11 +182,64 @@ public final class NativeV11Activity extends Activity {
     }
     private void showProperties(){
         newPanel();addRow("Container standard",()->{scene.add("container",0);closePanel();});
+        addRow("Diamond",()->{edge="left";diamondGroup="Principale";showDiamond();refreshArrows();});
         if(scene.hasSelection()){
-            addRow("Text liber",()->{final EditText e=new EditText(this);e.setText(scene.selectedText());new android.app.AlertDialog.Builder(this).setTitle("Text liber").setView(e).setNegativeButton("Cancel",null).setPositiveButton("OK",(d,w)->{scene.editText(e.getText().toString());closePanel();}).show();});
+            if(scene.isDiamond())addRow("Diamond · Proprietăți",this::showDiamondProperties);
+            else addRow("Text liber",()->{final EditText e=new EditText(this);e.setText(scene.selectedText());new android.app.AlertDialog.Builder(this).setTitle("Text liber").setView(e).setNegativeButton("Cancel",null).setPositiveButton("OK",(d,w)->{scene.editText(e.getText().toString());closePanel();}).show();});
             addRow("Șterge",()->confirm("Ștergi containerul selectat?",()->{scene.delete();closePanel();}));
         }
         addRow("Straturi și grupuri",null);
         addRow("Proprietăți avansate",null);
+    }
+
+    private void closeDiamondTray(){if(diamondTray!=null){root.removeView(diamondTray);diamondTray=null;}}
+    private void positionDiamondTray(){
+        int w=root.getWidth(),h=root.getHeight();
+        place(diamondTray,Math.round(w*.27f),Math.round(h*.79f),Math.round(w*.70f),Math.round(h*.19f));
+    }
+    private void showDiamond(){
+        newPanel();addRow("‹",this::showCategories);addRow("Diamond",null);
+        LinkedHashSet<String> groups=new LinkedHashSet<>();groups.add("Toate");
+        Iterator<String> keys=diamondModels.keys();
+        while(keys.hasNext()){JSONObject m=diamondModels.optJSONObject(keys.next());groups.add(m.optString("group"));}
+        for(String g:groups)addRow((diamondGroup.equals(g)?"✓ ":"")+g,()->{diamondGroup=g;showDiamond();});
+        diamondTray=new FrameLayout(this);diamondTray.setBackground(glass(false));diamondTray.setClickable(true);
+        HorizontalScrollView scroll=new HorizontalScrollView(this);scroll.setFillViewport(false);scroll.setHorizontalScrollBarEnabled(false);
+        LinearLayout cards=new LinearLayout(this);cards.setOrientation(LinearLayout.HORIZONTAL);cards.setPadding(dp(6),dp(4),dp(6),dp(4));
+        scroll.addView(cards,new FrameLayout.LayoutParams(-2,-1));
+        diamondTray.addView(scroll,new FrameLayout.LayoutParams(-1,-1));root.addView(diamondTray);positionDiamondTray();
+        Iterator<String> it=diamondModels.keys();
+        while(it.hasNext()){
+            String key=it.next();JSONObject m=diamondModels.optJSONObject(key);
+            if(!diamondGroup.equals("Toate")&&!diamondGroup.equals(m.optString("group")))continue;
+            String name=m.optString("name");float ratio=(float)(m.optDouble("w",1)/m.optDouble("h",1));
+            LinearLayout card=new LinearLayout(this);card.setOrientation(LinearLayout.VERTICAL);card.setGravity(Gravity.CENTER);card.setBackground(glass(true));card.setPadding(dp(5),dp(3),dp(5),dp(3));
+            View image=new View(this){@Override protected void onDraw(Canvas c){
+                float w=getWidth(),h=getHeight(),dw=Math.min(w,h*ratio),dh=dw/ratio;
+                art.draw(c,new RectF((w-dw)/2,(h-dh)/2,(w+dw)/2,(h+dh)/2),key,72,100,true);
+            }};
+            card.addView(image,new LinearLayout.LayoutParams(-1,0,1f));
+            TextView label=new TextView(this);label.setText(name);label.setTextSize(12);label.setTextColor(0xffeee5db);label.setGravity(Gravity.CENTER);
+            card.addView(label,new LinearLayout.LayoutParams(-1,-2));
+            card.setContentDescription("Diamond "+name);card.setFocusable(true);
+            card.setOnClickListener(v->{scene.addDiamond(key,ratio);closePanel();});
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(145),-1);lp.rightMargin=dp(6);cards.addView(card,lp);
+        }
+        for(View v:controls.values())v.bringToFront();
+    }
+    private void showDiamondProperties(){
+        newPanel();addRow("Diamond",null);
+        addSlider("Glass",scene.diamondValue("glass",72),"glass");
+        addSlider("Rim",scene.diamondValue("rim",100),"rim");
+        addRow("OK",this::closePanel);
+    }
+    private void addSlider(String label,int value,String field){
+        TextView text=new TextView(this);text.setTextColor(0xffeefaff);text.setText(label+" "+value+"%");rows.addView(text);
+        SeekBar bar=new SeekBar(this);bar.setMax(100);bar.setProgress(value);rows.addView(bar);
+        bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
+            @Override public void onStartTrackingTouch(SeekBar s){scene.beginPropertyEdit();}
+            @Override public void onProgressChanged(SeekBar s,int progress,boolean fromUser){if(fromUser){scene.setDiamondValue(field,progress);text.setText(label+" "+progress+"%");}}
+            @Override public void onStopTrackingTouch(SeekBar s){scene.endPropertyEdit();}
+        });
     }
 }

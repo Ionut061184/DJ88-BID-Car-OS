@@ -14,12 +14,14 @@ public final class NativeV11Canvas extends View {
     private final ArrayDeque<String> undo=new ArrayDeque<>(),redo=new ArrayDeque<>();
     private final SharedPreferences prefs;
     private final Runnable outside;
+    private final NativeV11Art art;
+    private String propertyBefore;
     private boolean preview=false,drag=false,resize=false,moved=false;
     private int pointer=-1;
     private float downX,downY,x0,y0,w0,h0;
     private String before;
-    public NativeV11Canvas(Context ctx,Runnable outside){
-        super(ctx);this.outside=outside;prefs=ctx.getSharedPreferences("dj88_v11_native_theme",Context.MODE_PRIVATE);state=fresh();setFocusable(true);
+    public NativeV11Canvas(Context ctx,Runnable outside,NativeV11Art art){
+        super(ctx);this.outside=outside;this.art=art;prefs=ctx.getSharedPreferences("dj88_v11_native_theme",Context.MODE_PRIVATE);state=fresh();setFocusable(true);
     }
     private static void set(JSONObject j,String key,Object value){try{j.put(key,value);}catch(JSONException ex){throw new IllegalStateException(ex);}}
     private static JSONObject parse(String s){try{return new JSONObject(s);}catch(Exception ex){return null;}}
@@ -56,6 +58,19 @@ public final class NativeV11Canvas extends View {
     public String selectedText(){return selected==null?"":selected.optString("text");}
     public void editText(String text){if(selected==null)return;snapshot();set(selected,"kind","text");set(selected,"text",text);changed();}
     public void add(String kind,int variant){if(boxes().length()>=150)return;snapshot();JSONObject b=new JSONObject();set(b,"kind",kind);set(b,"variant",variant);set(b,"text",kind.equals("text")?"DJ88 BID":"");set(b,"x",35);set(b,"y",35);set(b,"w",25);set(b,"h",25);boxes().put(b);preview=false;selected=b;changed();}
+    public boolean isDiamond(){return selected!=null&&"diamond".equals(selected.optString("kind"));}
+    public int diamondValue(String field,int fallback){return isDiamond()?selected.optInt(field,fallback):fallback;}
+    public void beginPropertyEdit(){propertyBefore=state.toString();}
+    public void setDiamondValue(String field,int value){if(isDiamond()&&(field.equals("rim")||field.equals("glass"))){set(selected,field,Math.max(0,Math.min(100,value)));changed();}}
+    public void endPropertyEdit(){if(propertyBefore!=null&&!propertyBefore.equals(state.toString()))remember(propertyBefore);propertyBefore=null;}
+    public void addDiamond(String key,float ratio){
+        if(boxes().length()>=150||getWidth()<=0||getHeight()<=0||ratio<=0)return;
+        snapshot();JSONObject b=new JSONObject();set(b,"kind","diamond");set(b,"preset",key);set(b,"glass",72);set(b,"rim",100);
+        float h=Math.min(32f,32f*getWidth()/getHeight()/ratio),w=h*getHeight()/getWidth()*ratio;
+        w=Math.max(2,w);h=Math.max(2,h);
+        set(b,"x",(100-w)/2);set(b,"y",(100-h)/2);set(b,"w",w);set(b,"h",h);
+        boxes().put(b);preview=false;selected=b;changed();
+    }
     public void delete(){if(selected==null)return;for(int i=0;i<boxes().length();i++)if(boxes().optJSONObject(i)==selected){snapshot();boxes().remove(i);break;}deselect();}
     public int pageCount(){return pages().length();}
     public String pageName(int i){return pages().optJSONObject(i).optString("name");}
@@ -69,6 +84,7 @@ public final class NativeV11Canvas extends View {
     private RectF rect(JSONObject b){float w=getWidth()/100f,h=getHeight()/100f,x=val(b,"x"),y=val(b,"y");return new RectF(x*w,y*h,(x+val(b,"w"))*w,(y+val(b,"h"))*h);}
     @Override protected void onDraw(Canvas c){super.onDraw(c);
         for(int i=0;i<boxes().length();i++){JSONObject b=boxes().optJSONObject(i);RectF r=rect(b);
+            if(b.optString("kind").equals("diamond"))art.draw(c,r,b.optString("preset"),b.optInt("glass",72),b.optInt("rim",100),false);
             if(b.optString("kind").equals("text")){
                 c.save();c.clipRect(r);p.setColor(0xfffff3e8);p.setStyle(Paint.Style.FILL);p.setTextAlign(Paint.Align.CENTER);p.setTextSize(Math.max(dp(9),r.height()*.28f));String text=b.optString("text");while(p.measureText(text)>r.width()*.96f&&p.getTextSize()>dp(7))p.setTextSize(p.getTextSize()-1);c.drawText(text,r.centerX(),r.centerY()-(p.ascent()+p.descent())/2,p);c.restore();
             }

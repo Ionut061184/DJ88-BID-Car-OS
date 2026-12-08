@@ -10,3 +10,9 @@ Această ramură nu reprezintă un APK final și nu pretinde paritate 1:1.
 - Inventarul catalogului poate fi inspectat, dar widgeturile și opțiunile neimplementate nu sunt simulate.
 - Restant: previzualizări și toate variantele, meniuri/proprietăți, straturi, containere, gesturi, pagini, Undo/Redo, salvare, GPS, aplicații instalate/Smart Container, comparații pixel și teste QF001. Panourile native nu sunt încă validate vizual.
 - Build LabSafe, nu înlocuiește HOME. Nu se modifică main sau sursa de referință.
+
+## Etapa 3 — Diamond
+- 38 modele și 76 straturi PNG originale extrase din d1924Assets, verificare SHA-256 în APK.
+- Selector de categorii și carusel orizontal; desenează nativ Glass și Rim cu opacitate implicită 72% și 100%.
+- Adăugare container Diamond, geometrie proporțională, reglaje Glass/Rim și istoric.
+- Limitări: integrarea Diamond ca strat într-un grup existent, colțurile individuale, miniaturile celorlalte widgeturi și restul proprietăților nu sunt portate. Panourile nu sunt validate pixel cu pixel.

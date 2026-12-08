@@ -1,0 +1,38 @@
+package ro.dj88bid.car;
+import android.content.Context;
+import android.graphics.*;
+import android.util.LruCache;
+import org.json.JSONObject;
+import java.io.*;
+import java.nio.charset.StandardCharsets;
+
+final class NativeV11Art {
+    private final Context context;
+    private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
+    private final LruCache<String,Bitmap> cache=new LruCache<String,Bitmap>(16*1024*1024){
+        @Override protected int sizeOf(String key,Bitmap image){return image.getByteCount();}
+    };
+    NativeV11Art(Context context){this.context=context;}
+    JSONObject readModels() throws Exception {
+        try(InputStream in=context.getAssets().open("v11_native/diamond.json")){
+            ByteArrayOutputStream out=new ByteArrayOutputStream();byte[] buf=new byte[4096];int n;
+            while((n=in.read(buf))!=-1)out.write(buf,0,n);
+            return new JSONObject(new String(out.toByteArray(),StandardCharsets.UTF_8));
+        }
+    }
+    private Bitmap load(String key,String layer,boolean thumb){
+        if(!key.matches("[a-z0-9_]+"))return null;
+        String id=key+"_"+layer+(thumb?"#thumb":"#full");
+        Bitmap b=cache.get(id);if(b!=null)return b;
+        try(InputStream in=context.getAssets().open("v11_native/diamond/"+key+"_"+layer+".png")){
+            BitmapFactory.Options opt=new BitmapFactory.Options();opt.inSampleSize=thumb?2:1;
+            b=BitmapFactory.decodeStream(in,null,opt);if(b!=null)cache.put(id,b);return b;
+        }catch(IOException e){return null;}
+    }
+    void draw(Canvas canvas,RectF rect,String key,int glass,int rim,boolean thumb){
+        Bitmap g=load(key,"glass",thumb),r=load(key,"rim",thumb);
+        if(g!=null){paint.setAlpha(Math.round(Math.max(0,Math.min(100,glass))*2.55f));canvas.drawBitmap(g,null,rect,paint);}
+        if(r!=null){paint.setAlpha(Math.round(Math.max(0,Math.min(100,rim))*2.55f));canvas.drawBitmap(r,null,rect,paint);}
+        paint.setAlpha(255);
+    }
+}
