@@ -74,6 +74,11 @@ public final class NativeV11Activity extends Activity {
         try{diamondModels=art.readModels();}catch(Exception e){notice("Catalog Diamond indisponibil");finish();return;}
         instruments=new NativeV11Instruments(this,textures);
         scene=new NativeV11Canvas(this,()->closePanel(),art,this::runNativeAction,instruments,textures);
+        scene.setContainerControls(action->{
+            if(action==0){edge="right";showLayers();refreshArrows();}
+            else if(action==1)confirm("Ștergi întreaga căsuță?",()->{scene.delete();closePanel();});
+            else if(action==2){edge="right";showBoxStyles();refreshArrows();}
+        });
         gps=new NativeV11Gps(this,fix->{instruments.setFix(fix);scene.invalidate();checkVideo();checkMap();checkWidget();});
         gnss=new NativeV11Gnss(this,(total,used)->{instruments.setSatellites(total,used);scene.invalidate();});
         weather=new NativeV11Weather(this,data->{instruments.setWeather(data);scene.invalidate();});
