@@ -26,11 +26,15 @@ public final class NativeV11Activity extends Activity {
     private NativeV11Gnss gnss;
     private NativeV11Orientation orientation;
     private NativeV11Map mapOverlay;
+    private NativeV11WidgetHost widgetHost;
+    private FrameLayout widgetOverlay;
+    private JSONObject widgetConfig;
+    private int activeWidgetId=-1;
     private JSONObject mapConfig;
     private NativeV11Weather weather;
     private boolean weatherEnabled;
     private final android.os.Handler ticks=new android.os.Handler(android.os.Looper.getMainLooper());
-    private final Runnable tick=new Runnable(){public void run(){if(instruments!=null)instruments.poll();if(scene!=null)scene.invalidate();checkVideo();checkMap();ticks.postDelayed(this,1000);}};
+    private final Runnable tick=new Runnable(){public void run(){if(instruments!=null)instruments.poll();if(scene!=null)scene.invalidate();checkVideo();checkMap();checkWidget();ticks.postDelayed(this,1000);}};
     private NativeV11Art art;
     private final NativeV11TextureCache textures=new NativeV11TextureCache();
     private NativeV11FrameMonitor frameMonitor;
@@ -66,12 +70,13 @@ public final class NativeV11Activity extends Activity {
         try{diamondModels=art.readModels();}catch(Exception e){notice("Catalog Diamond indisponibil");finish();return;}
         instruments=new NativeV11Instruments(this,textures);
         scene=new NativeV11Canvas(this,()->closePanel(),art,this::runNativeAction,instruments,textures);
-        gps=new NativeV11Gps(this,fix->{instruments.setFix(fix);scene.invalidate();checkVideo();checkMap();});
+        gps=new NativeV11Gps(this,fix->{instruments.setFix(fix);scene.invalidate();checkVideo();checkMap();checkWidget();});
         gnss=new NativeV11Gnss(this,(total,used)->{instruments.setSatellites(total,used);scene.invalidate();});
         weather=new NativeV11Weather(this,data->{instruments.setWeather(data);scene.invalidate();});
         orientation=new NativeV11Orientation(this,(heading,pitch,roll)->instruments.setOrientation(heading,pitch,roll));
         weatherEnabled=getPreferences(MODE_PRIVATE).getBoolean("nativeWeatherEnabled",false);
         root.addView(scene,new FrameLayout.LayoutParams(-1,-1));
+        widgetHost=new NativeV11WidgetHost(this);
         scene.loadSaved();
         hot("Undo",()->scene.undo(),true);
         hot("Redo",()->scene.redo(),true);
@@ -128,14 +133,14 @@ public final class NativeV11Activity extends Activity {
         place(controls.get("bottom"),(w-size)/2,h-size,size,size);
         if(panel!=null)positionPanel();
         if(diamondTray!=null)positionDiamondTray();
-        checkVideo();checkMap();
+        checkVideo();checkMap();checkWidget();
     }
     private void applyFullscreen(){
         getWindow().getDecorView().setSystemUiVisibility(full?5894:0);
     }
     @Override public void onWindowFocusChanged(boolean f){super.onWindowFocusChanged(f);if(f)applyFullscreen();}
-    @Override public void onBackPressed(){if(videoOverlay!=null)stopVideo();else if(mapOverlay!=null)stopMap();else if(panel!=null)closePanel();else super.onBackPressed();}
-    private void closePanel(){stopVideo();stopMap();if(panel!=null){root.removeView(panel);panel=null;}closeDiamondTray();edge="";refreshArrows();}
+    @Override public void onBackPressed(){if(videoOverlay!=null)stopVideo();else if(mapOverlay!=null)stopMap();else if(widgetOverlay!=null)stopWidget();else if(panel!=null)closePanel();else super.onBackPressed();}
+    private void closePanel(){stopVideo();stopMap();stopWidget();if(panel!=null){root.removeView(panel);panel=null;}closeDiamondTray();edge="";refreshArrows();}
     private void refreshArrows(){for(String n:new String[]{"left","right","bottom"}){View v=controls.get(n);if(v!=null)v.invalidate();}}
     private void toggle(String name){if(edge.equals(name)){closePanel();return;}closePanel();edge=name;
         if(name.equals("left"))showCategories();
@@ -150,7 +155,7 @@ public final class NativeV11Activity extends Activity {
         g.setCornerRadius(dp(button?9:16));g.setStroke(dp(button?1:2),button?0xff8e9ba2:0xffbda68d);return g;
     }
     private void newPanel(){
-        stopVideo();stopMap();
+        stopVideo();stopMap();stopWidget();
         closeDiamondTray();
         if(panel!=null)root.removeView(panel);
         panel=new FrameLayout(this);panel.setBackground(glass(false));panel.setPadding(dp(8),dp(8),dp(8),dp(8));panel.setClickable(true);
@@ -239,6 +244,8 @@ public final class NativeV11Activity extends Activity {
         addRow("Diagnostic randare",()->new android.app.AlertDialog.Builder(this).setTitle("Cadre Android").setMessage(frameMonitor==null?"Indisponibil pe această versiune Android":frameMonitor.report()).setPositiveButton("OK",null).show());
         addRow("Audio Player · alege playerul",this::choosePlayer);
         addRow("Acces media Android",this::requestMediaAccess);
+        addRow("Calibrare inclinometru",()->confirm("Mașina trebuie să fie staționată pe o suprafață orizontală. Setezi poziția de montaj ca zero relativ?",()->{notice(instruments.calibrateTilt()?"Zero relativ salvat":"Staționare sau senzor neconfirmat.");scene.invalidate();closePanel();}));
+        addRow("Resetează calibrarea inclinometrului",()->{instruments.resetTilt();scene.invalidate();closePanel();});
         addRow("Resetează statisticile GPS",()->confirm("Resetezi statisticile acestei sesiuni?",()->{instruments.resetTrip();scene.invalidate();closePanel();}));
         addRow("Home Screen theme",this::showThemes);
         addRow("Culori",this::showColors);
@@ -480,6 +487,7 @@ public final class NativeV11Activity extends Activity {
         addRow("Aplicații OEM QF001",()->showOemApps(existing));
         addRow("Video local · în container",()->pickLocalVideo(existing));
         addRow("Hartă nativă · în container",()->chooseMapMode(existing));
+        addRow("Widget Android public · în container",()->chooseAndroidWidget(existing));
         addRow("YouTube · aplicație fără link",()->assignYoutubeApp(existing));
         addRow("Adresă URL / video YouTube",()->showYoutube(existing));
         addRow("Video local: redare în container. Aplicațiile externe necesită suport OEM pentru încorporare.",null);
@@ -537,6 +545,7 @@ public final class NativeV11Activity extends Activity {
         String kind=action.optString("kind"),type=action.optString("action","Empty"),target=action.optString("target");
         if(kind.equals("localVideo")){openLocalVideo(action);return;}
         if(kind.equals("nativeMap")){openMap(action);return;}
+        if(kind.equals("androidWidget")){openAndroidWidget(action);return;}
         if(kind.equals("oemApp")||kind.equals("youtubeApp")){
             confirm("Deschizi aplicația externă în staționare?",()->{if(!instruments.stationary()){notice("Staționare GPS neconfirmată.");return;}try{android.content.Intent intent;if(kind.equals("oemApp")){android.content.ComponentName component=NativeV11OemApps.resolve(getPackageManager(),target);if(component==null){notice("Componentă OEM indisponibilă");return;}intent=new android.content.Intent(android.content.Intent.ACTION_MAIN).addCategory(android.content.Intent.CATEGORY_LAUNCHER).setComponent(component);}else{intent=getPackageManager().getLaunchIntentForPackage("com.google.android.youtube");if(intent==null){notice("YouTube nu este instalat.");return;}}startActivity(intent);}catch(RuntimeException ex){notice("Aplicația nu poate fi deschisă.");}});return;
         }
@@ -589,8 +598,8 @@ public final class NativeV11Activity extends Activity {
         super.onRequestPermissionsResult(code,permissions,results);
         if(code==7011){if(gps!=null)gps.start();if(gnss!=null)gnss.start();if(weatherEnabled&&weather!=null)weather.start();}
     }
-    @Override protected void onResume(){super.onResume();if(android.os.Build.VERSION.SDK_INT>=24){if(frameMonitor==null)frameMonitor=new NativeV11FrameMonitor(getWindow(),getWindowManager().getDefaultDisplay().getRefreshRate());frameMonitor.start();}if(scene!=null)scene.animationsActive(true);ticks.removeCallbacks(tick);ticks.post(tick);if(orientation!=null)orientation.start();if(gps!=null)gps.start();if(gnss!=null)gnss.start();if(weatherEnabled&&weather!=null)weather.start();}
-    @Override protected void onPause(){stopVideo();stopMap();if(orientation!=null)orientation.stop();if(frameMonitor!=null)frameMonitor.stop();if(scene!=null)scene.animationsActive(false);ticks.removeCallbacks(tick);if(gps!=null)gps.stop();if(gnss!=null)gnss.stop();if(weather!=null)weather.stop();if(instruments!=null){instruments.clearWeather();instruments.suspend();}super.onPause();}
+    @Override protected void onResume(){super.onResume();if(android.os.Build.VERSION.SDK_INT>=24){if(frameMonitor==null)frameMonitor=new NativeV11FrameMonitor(getWindow(),getWindowManager().getDefaultDisplay().getRefreshRate());frameMonitor.start();}if(scene!=null)scene.animationsActive(true);ticks.removeCallbacks(tick);ticks.post(tick);if(widgetHost!=null)widgetHost.start();if(orientation!=null)orientation.start();if(gps!=null)gps.start();if(gnss!=null)gnss.start();if(weatherEnabled&&weather!=null)weather.start();}
+    @Override protected void onPause(){stopVideo();stopMap();stopWidget();if(widgetHost!=null)widgetHost.stop();if(orientation!=null)orientation.stop();if(frameMonitor!=null)frameMonitor.stop();if(scene!=null)scene.animationsActive(false);ticks.removeCallbacks(tick);if(gps!=null)gps.stop();if(gnss!=null)gnss.stop();if(weather!=null)weather.stop();if(instruments!=null){instruments.clearWeather();instruments.suspend();}super.onPause();}
 
     private String themeName(int n){return "Theme "+new String[]{"One","Two","Three"}[Math.max(1,Math.min(3,n))-1];}
     private void showThemes(){
@@ -690,6 +699,7 @@ public final class NativeV11Activity extends Activity {
     }
     @Override protected void onActivityResult(int request,int result,android.content.Intent data){
         super.onActivityResult(request,result,data);
+        if(widgetHost!=null&&widgetHost.result(request,result,data))return;
         if(request==PICK_VIDEO){if(result==RESULT_OK&&data!=null&&data.getData()!=null&&"content".equals(data.getData().getScheme())){
             try{android.net.Uri uri=data.getData();getContentResolver().takePersistableUriPermission(uri,android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION);scene.assignSmart("localVideo","Video local",uri.toString(),videoReplace);closePanel();}
             catch(RuntimeException ex){notice("Accesul persistent la video nu este disponibil.");}}return;}
@@ -715,7 +725,7 @@ public final class NativeV11Activity extends Activity {
 
     @Override public void onTrimMemory(int level){super.onTrimMemory(level);textures.trim(level);}
     @Override public void onLowMemory(){super.onLowMemory();textures.clear();if(mapOverlay!=null)mapOverlay.lowMemory();}
-    @Override protected void onDestroy(){stopMap();if(orientation!=null)orientation.stop();if(weather!=null)weather.close();if(frameMonitor!=null)frameMonitor.stop();textures.clear();super.onDestroy();}
+    @Override protected void onDestroy(){stopMap();stopWidget();if(widgetHost!=null)widgetHost.close();if(orientation!=null)orientation.stop();if(weather!=null)weather.close();if(frameMonitor!=null)frameMonitor.stop();textures.clear();super.onDestroy();}
 
     private void showOemApps(boolean existing){
         newPanel();addRow("‹ Înapoi",()->showSmartConfig(existing));addRow("QF001 · componente din manifest",null);
@@ -790,4 +800,40 @@ public final class NativeV11Activity extends Activity {
         mapOverlay.sync(instruments.position(),instruments.stationary());
     }
     private void stopMap(){if(mapOverlay!=null){mapOverlay.release();root.removeView(mapOverlay);mapOverlay=null;}mapConfig=null;}
+
+    private void chooseAndroidWidget(boolean existing){
+        if(!instruments.stationary()){notice("Configurează widgetul numai cu staționare GPS confirmată.");return;}
+        newPanel();addRow("‹ Înapoi",()->showSmartConfig(existing));addRow("Widgeturi publicate de aplicații",null);
+        for(android.appwidget.AppWidgetProviderInfo info:widgetHost.providers()){
+            String label=info.loadLabel(getPackageManager());
+            addRow(label+" · "+info.provider.getPackageName(),()->{
+                if(!instruments.stationary()){notice("Staționare neconfirmată.");return;}
+                widgetHost.bind(info,(id,name)->{scene.assignSmart("androidWidget",name,Integer.toString(id),existing);closePanel();notice("Widget autorizat. Deschide-l în previzualizare.");});
+            });
+        }
+        addRow("Conținutul și dimensiunile depind de furnizor. Un widget nu este aplicația completă.",null);
+    }
+    private void openAndroidWidget(JSONObject action){
+        if(!instruments.stationary()){notice("Interacțiunea este disponibilă numai în staționare.");return;}
+        RectF r=scene.smartBounds(action);if(r==null||r.width()<dp(100)||r.height()<dp(80)){notice("Container prea mic sau inactiv.");return;}
+        int id;try{id=Integer.parseInt(action.optString("target"));}catch(NumberFormatException e){return;}
+        android.appwidget.AppWidgetHostView child=widgetHost.view(id);if(child==null){notice("Widgetul nu mai este autorizat; configurează-l din nou.");return;}
+        closePanel();
+        widgetConfig=action;activeWidgetId=id;widgetOverlay=new FrameLayout(this);
+        widgetOverlay.setBackgroundColor(Color.BLACK);
+        widgetOverlay.addView(child,new FrameLayout.LayoutParams(-1,-1));
+        Button exit=new Button(this);exit.setText("✕");exit.setContentDescription("Închide widgetul");exit.setOnClickListener(v->stopWidget());
+        widgetOverlay.addView(exit,new FrameLayout.LayoutParams(dp(42),dp(40),Gravity.TOP|Gravity.RIGHT));
+        root.addView(widgetOverlay,new FrameLayout.LayoutParams(1,1));checkWidget();bringEditorControlsForward();
+    }
+    private void checkWidget(){
+        if(widgetOverlay==null)return;
+        RectF r=scene.smartBounds(widgetConfig);
+        if(r==null||!instruments.stationary()){stopWidget();return;}
+        V11AdaptiveLayout.Box b=workspace();int x=b.x+Math.round(r.left),y=b.y+Math.round(r.top),w=Math.round(r.width()),h=Math.round(r.height());
+        if(w<dp(100)||h<dp(80)){stopWidget();return;}
+        FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)widgetOverlay.getLayoutParams();
+        if(lp.leftMargin!=x||lp.topMargin!=y||lp.width!=w||lp.height!=h){place(widgetOverlay,x,y,w,h);widgetHost.size(activeWidgetId,w,h);}
+    }
+    private void stopWidget(){if(widgetOverlay!=null){root.removeView(widgetOverlay);widgetOverlay=null;}widgetConfig=null;activeWidgetId=-1;}
 }

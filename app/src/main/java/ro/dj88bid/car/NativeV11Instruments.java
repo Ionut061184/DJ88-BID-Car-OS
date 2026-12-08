@@ -14,6 +14,12 @@ final class NativeV11Instruments {
  private Location fix;
  private float deviceHeading=Float.NaN,pitch=Float.NaN,roll=Float.NaN;
  private long orientationAt;
+ private int tiltRotation(){android.view.WindowManager wm=(android.view.WindowManager)ctx.getSystemService(Context.WINDOW_SERVICE);return wm==null?0:wm.getDefaultDisplay().getRotation();}
+ private android.content.SharedPreferences tiltPrefs(){return ctx.getSharedPreferences("v11_tilt_calibration",Context.MODE_PRIVATE);}
+ boolean calibrateTilt(){if(!stationary()||!orientationFresh()||!Float.isFinite(pitch)||!Float.isFinite(roll))return false;int r=tiltRotation();return tiltPrefs().edit().putFloat("pitch"+r,pitch).putFloat("roll"+r,roll).commit();}
+ void resetTilt(){tiltPrefs().edit().clear().apply();}
+ private boolean tiltCalibrated(){int r=tiltRotation();return tiltPrefs().contains("pitch"+r)&&tiltPrefs().contains("roll"+r);}
+ private double correctedTilt(float value,String axis){return tiltCalibrated()?V11Tilt.relative(value,tiltPrefs().getFloat(axis+tiltRotation(),0)):value;}
  void setOrientation(float h,float p,float r){deviceHeading=h;pitch=p;roll=r;orientationAt=android.os.SystemClock.elapsedRealtime();}
  private boolean orientationFresh(){return orientationAt>0&&android.os.SystemClock.elapsedRealtime()-orientationAt<=3000;}
  Location position(){return freshFix()?new Location(fix):null;}
@@ -142,7 +148,7 @@ final class NativeV11Instruments {
   text(c,top,temperature(),color,.82f);String city=weatherText("city");text(c,bottom,(city.isEmpty()?"":city+" · ")+condition()+(weatherFresh()?"":" · neactualizat"),color,.48f);break;}
  case "n_altitude":text(c,r,fix!=null&&fix.hasAltitude()?Math.round(fix.getAltitude())+" m":"—",color,.4f);break;
  case "n_compass":if(v==0){image(c,r,"icons/"+ref(id,theme,v,"face_compass"),0);float h=heading();if(Float.isFinite(h))image(c,r,"icons/"+ref(id,theme,v,"strelka_compass"),h);text(c,new RectF(r.left,r.bottom-r.height()*.18f,r.right,r.bottom),headingText(),color,.6f);}else text(c,r,headingText(),color,.4f);break;
- case "n_inclinometr":{boolean ok=orientationFresh()&&Float.isFinite(pitch)&&Float.isFinite(roll);RectF top=new RectF(r.left,r.top,r.right,r.top+r.height()*.5f),bottom=new RectF(r.left,top.bottom,r.right,r.bottom);text(c,top,ok?String.format(Locale.ROOT,"Pitch %.1f°",pitch):"Pitch —",color,.62f);text(c,bottom,ok?String.format(Locale.ROOT,"Roll %.1f° · dispozitiv",roll):"Roll —",color,.48f);break;}
+ case "n_inclinometr":{boolean ok=orientationFresh()&&Float.isFinite(pitch)&&Float.isFinite(roll);RectF top=new RectF(r.left,r.top,r.right,r.top+r.height()*.5f),bottom=new RectF(r.left,top.bottom,r.right,r.bottom);text(c,top,ok?String.format(Locale.ROOT,"Pitch %.1f°",correctedTilt(pitch,"pitch")):"Pitch —",color,.62f);text(c,bottom,ok?String.format(Locale.ROOT,"Roll %.1f° · %s",correctedTilt(roll,"roll"),tiltCalibrated()?"relativ":"dispozitiv"):"Roll —",color,.48f);break;}
 
  }
  if((id.equals("s_analog_speed")||id.equals("speedometer"))&&Float.isNaN(kmh))text(c,new RectF(r.left,r.bottom-r.height()*.22f,r.right,r.bottom),"GPS —",color,.55f);
