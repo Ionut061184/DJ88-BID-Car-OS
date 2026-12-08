@@ -16,6 +16,7 @@ final class NativeV11Shape {
     static void surface(Canvas c,RectF r,JSONObject s,Path path,float density){
         Paint p=new Paint(3);String fill=s.optString("fill","transparent");
         if(s.optBoolean("shadow",false)){p.setColor(0x55000000);c.save();c.translate(2*density,4*density);c.drawPath(path,p);c.restore();}
+        if(fill.equals("material")&&NativeV11Materials.draw(c,r,path,s))return;
         if(fill.equals("solid")||fill.equals("gradient")){
             int first=alpha(color(s.optString("color"),0xff521722),s.optDouble("alpha",100));
             p.setColor(first);

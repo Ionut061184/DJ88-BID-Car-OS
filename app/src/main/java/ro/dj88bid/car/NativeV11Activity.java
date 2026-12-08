@@ -199,6 +199,12 @@ public final class NativeV11Activity extends Activity {
                 addVariantCard(cards,label+(count>1?" "+variant:""),image,supported?()->{scene.add(id,variant);closePanel();}:null);
             }
         }
+        if(key.toLowerCase(java.util.Locale.ROOT).contains("design")){
+            addOriginalDesign(cards,"design_frog","Animated design","designfrog_anim");
+            if(scene.theme()==1){addOriginalDesign(cards,"designH1","Horizontal line","designH1");addOriginalDesign(cards,"designSolid","Dark square","designSolid");addOriginalDesign(cards,"designSquare1","Design variant 2","designSquare1");addOriginalDesign(cards,"designV1","Vertical line","designV1");}
+            else if(scene.theme()==2){addOriginalDesign(cards,"design0","Dark square","design0");addOriginalDesign(cards,"designH2","Horizontal line","designH2");addOriginalDesign(cards,"designV2","Vertical line","designV2");}
+            else addOriginalDesign(cards,"designSolid","Dark square","designSolid");
+        }
         bringEditorControlsForward();
     }
 
@@ -414,7 +420,7 @@ public final class NativeV11Activity extends Activity {
     }
     private void showWallpapers(){
         edge="right";newPanel();addRow("Choose Wallpaper",this::showWallpaperChoices);
-        addRow("Live Wallpaper Android",null);addRow("CL live Wallpaper",null);addRow("BID original",()->{scene.selectWallpaper("official");closePanel();});refreshArrows();
+        addRow("Live Wallpaper Android",null);addRow("CL live Wallpaper",this::showOriginalLiveWallpapers);addRow("BID original",()->{scene.selectWallpaper("official");closePanel();});refreshArrows();
     }
     private void showWallpaperChoices(){
         newPanel();addRow("‹",this::showWallpapers);
@@ -551,8 +557,8 @@ public final class NativeV11Activity extends Activity {
         super.onRequestPermissionsResult(code,permissions,results);
         if(code==7011&&gps!=null&&checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)==android.content.pm.PackageManager.PERMISSION_GRANTED)gps.start();
     }
-    @Override protected void onResume(){super.onResume();ticks.removeCallbacks(tick);ticks.post(tick);if(gps!=null&&checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)==android.content.pm.PackageManager.PERMISSION_GRANTED)gps.start();}
-    @Override protected void onPause(){ticks.removeCallbacks(tick);if(gps!=null)gps.stop();if(instruments!=null)instruments.suspend();super.onPause();}
+    @Override protected void onResume(){super.onResume();if(scene!=null)scene.animationsActive(true);ticks.removeCallbacks(tick);ticks.post(tick);if(gps!=null&&checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)==android.content.pm.PackageManager.PERMISSION_GRANTED)gps.start();}
+    @Override protected void onPause(){if(scene!=null)scene.animationsActive(false);ticks.removeCallbacks(tick);if(gps!=null)gps.stop();if(instruments!=null)instruments.suspend();super.onPause();}
 
     private String themeName(int n){return "Theme "+new String[]{"One","Two","Three"}[Math.max(1,Math.min(3,n))-1];}
     private void showThemes(){
@@ -586,8 +592,14 @@ public final class NativeV11Activity extends Activity {
         String[] ids={"rect","square","round","soft","pill","left","right","top","bottom","custom"};
         String[] labels={"Dreptunghi","Pătrat","Cerc / oval","Colțuri rotunjite","Capsulă","Semirotund stânga","Semirotund dreapta","Semirotund sus","Semirotund jos","Colțuri individuale"};
         addRow("Formă · "+draft.optString("preset"),()->new android.app.AlertDialog.Builder(this).setTitle("Formă").setItems(labels,(dlg,n)->{shapePut(draft,"preset",ids[n]);showShapeEditor(create,draft);}).show());
-        String[] fills={"transparent","solid","gradient","image"},fillNames={"Transparent","Culoare","Gradient","Imagine"};
+        String[] fills={"transparent","solid","gradient","image","material"},fillNames={"Transparent","Culoare","Gradient","Imagine","Material BID"};
         addRow("Umplere · "+draft.optString("fill"),()->new android.app.AlertDialog.Builder(this).setTitle("Umplere").setItems(fillNames,(dlg,n)->{shapePut(draft,"fill",fills[n]);showShapeEditor(create,draft);}).show());
+        if(draft.optString("fill").equals("material")){
+            String[] idsMaterial={"glass","titanium","metal"},namesMaterial={"Sticlă fumurie","Titan negru","Metal polisat"};
+            if(!draft.has("material"))shapePut(draft,"material","glass");
+            addRow("Material · "+draft.optString("material"),()->new android.app.AlertDialog.Builder(this).setTitle("Material BID").setItems(namesMaterial,(dlg,n)->{shapePut(draft,"material",idsMaterial[n]);showShapeEditor(create,draft);}).show());
+            shapeSlider("Intensitate reflexii (%)",100,draft.optInt("reflection",65),v->{shapePut(draft,"reflection",v);sample.invalidate();});
+        }
         for(String key:new String[]{"color","color2","stroke"}){
             String label=key.equals("color")?"Culoare fundal":key.equals("color2")?"Culoare gradient":"Culoare contur";
             addRow(label+" · "+draft.optString(key),()->{EditText input=new EditText(this);input.setText(draft.optString(key));new android.app.AlertDialog.Builder(this).setTitle(label).setView(input).setNegativeButton("Cancel",null).setPositiveButton("OK",(dlg,n)->{try{Color.parseColor(input.getText().toString());shapePut(draft,key,input.getText().toString());showShapeEditor(create,draft);}catch(Exception e){notice("Culoare invalidă");}}).show();});
@@ -633,5 +645,16 @@ public final class NativeV11Activity extends Activity {
             if(request==PICK_SHAPE&&importShapeDraft!=null){JSONObject draft=importShapeDraft;importShapeDraft=null;shapePut(draft,"imageKey",key);shapePut(draft,"fill","image");shapePut(draft,"fit","contain");showShapeEditor(importShapeCreate,draft);}
             else if(request==PICK_LAYER&&scene.hasSelection()){scene.assignLayerImage(key);showLayerProperties();}
         }catch(Exception ex){notice("Import nereușit: "+ex.getMessage());importShapeDraft=null;}
+    }
+
+    private void addOriginalDesign(LinearLayout cards,String preview,String name,String asset){
+        ImageView image=new ImageView(this);image.setScaleType(ImageView.ScaleType.FIT_CENTER);image.setImageBitmap(art.original("CLP11/"+preview,true));
+        addVariantCard(cards,name,image,()->{scene.addOriginalDesign(asset,name);closePanel();});
+    }
+    private void showOriginalLiveWallpapers(){
+        newPanel();addRow("‹",this::showWallpapers);
+        addPreviewRow("Frog · WebP original","CLP11/frog",()->{scene.selectWallpaper("CLP11/livefrog");closePanel();});
+        addPreviewRow("Snow · WebP original","CLP11/snow",()->{scene.selectWallpaper("CLP11/livesnow");closePanel();});
+        if(android.os.Build.VERSION.SDK_INT<28)addRow("Android sub API 28: imagine statică",null);
     }
 }

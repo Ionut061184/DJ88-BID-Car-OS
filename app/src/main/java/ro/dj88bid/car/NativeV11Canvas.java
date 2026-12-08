@@ -19,6 +19,7 @@ public final class NativeV11Canvas extends View {
     private final ActionHandler actions;
     private final NativeV11Art art;
     private final NativeV11Images images;
+    private final NativeV11Animations animations;
     private final NativeV11Instruments instruments;
     private String propertyBefore;
     private boolean preview=false,drag=false,resize=false,moved=false;
@@ -26,7 +27,7 @@ public final class NativeV11Canvas extends View {
     private float downX,downY,x0,y0,w0,h0;
     private String before;
     public NativeV11Canvas(Context ctx,Runnable outside,NativeV11Art art,ActionHandler actions,NativeV11Instruments instruments){
-        super(ctx);this.outside=outside;this.art=art;this.images=new NativeV11Images(ctx);this.actions=actions;this.instruments=instruments;prefs=ctx.getSharedPreferences("dj88_v11_native_theme",Context.MODE_PRIVATE);state=fresh();setFocusable(true);
+        super(ctx);this.outside=outside;this.art=art;this.images=new NativeV11Images(ctx);this.animations=new NativeV11Animations(ctx,this);this.actions=actions;this.instruments=instruments;prefs=ctx.getSharedPreferences("dj88_v11_native_theme",Context.MODE_PRIVATE);state=fresh();setFocusable(true);
     }
     private static void set(JSONObject j,String key,Object value){try{j.put(key,value);}catch(JSONException ex){throw new IllegalStateException(ex);}}
     private static JSONObject parse(String s){try{return new JSONObject(s);}catch(Exception ex){return null;}}
@@ -90,6 +91,7 @@ public final class NativeV11Canvas extends View {
     private float val(JSONObject b,String k){return (float)b.optDouble(k);}
     private RectF rect(JSONObject b){float w=getWidth()/100f,h=getHeight()/100f,x=val(b,"x"),y=val(b,"y");return new RectF(x*w,y*h,(x+val(b,"w"))*w,(y+val(b,"h"))*h);}
     @Override protected void onDraw(Canvas c){super.onDraw(c);
+        animations.beginFrame();
         drawBackground(c);
         for(int i=0;i<boxes().length();i++){JSONObject b=boxes().optJSONObject(i);RectF r=rect(b);
             JSONObject advanced=b.optJSONObject("bidShape");Path outline=advanced==null?null:NativeV11Shape.outline(r,advanced);
@@ -115,7 +117,7 @@ public final class NativeV11Canvas extends View {
             }
             JSONArray layers=activeLayers(b);
             for(int li=0;li<layers.length();li++){JSONObject l=layers.optJSONObject(li);if(l==null)continue;String show=l.optString("show","none");if(preview&&!eventMatches(show))continue;RectF lr=layerRect(r,l);c.saveLayerAlpha(lr,Math.round((float)l.optDouble("opacity",1)*255));
-            if(!images.draw(c,lr,l.optString("imageKey"),l.optString("imageFit","contain"),255)){
+            if(!images.draw(c,lr,l.optString("imageKey"),l.optString("imageFit","contain"),255)&&!drawOriginalDesign(c,lr,l.optString("designAsset"))){
             if(NativeV11Instruments.supports(l.optString("kind")))instruments.draw(c,lr,l.optString("kind"),theme(),l.optInt("variant"),l.optInt("color",resolvedColor("text")));
             drawDecoration(c,lr,l);
             if(l.optString("kind").equals("diamond"))art.draw(c,lr,l.optString("preset"),l.optInt("glass",72),l.optInt("rim",100),false);
@@ -127,6 +129,7 @@ public final class NativeV11Canvas extends View {
             c.restore();if(advanced!=null)NativeV11Shape.stroke(c,advanced,outline,getResources().getDisplayMetrics().density);
             if(b==selected&&!preview){p.setColor(0xff65eaff);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(dp(1));for(float x:new float[]{r.left,r.right})for(float y:new float[]{r.top,r.bottom})c.drawCircle(x,y,dp(3.5f),p);p.setStyle(Paint.Style.FILL);}
         }
+        animations.endFrame();
     }
     private static float clamp(float x,float min,float max){return Math.max(min,Math.min(max,x));}
     private int edgeX,edgeY;
@@ -227,7 +230,8 @@ public final class NativeV11Canvas extends View {
         RectF full=new RectF(0,0,getWidth(),getHeight());
         if(!key.equals("official")){
             p.setStyle(Paint.Style.FILL);p.setColor(Color.BLACK);canvas.drawRect(full,p);
-            Bitmap bmp=art.original(key,false);
+            boolean animated=key.startsWith("CLP11/")&&animations.draw(canvas,full,key.substring(6),"cover");
+            Bitmap bmp=animated?null:art.original(key,false);
             if(bmp!=null){float scale=Math.max(full.width()/bmp.getWidth(),full.height()/bmp.getHeight());float bw=bmp.getWidth()*scale,bh=bmp.getHeight()*scale;p.setColor(Color.WHITE);p.setFilterBitmap(true);canvas.drawBitmap(bmp,null,new RectF((full.width()-bw)/2,(full.height()-bh)/2,(full.width()+bw)/2,(full.height()+bh)/2),p);}
             if(key.equals("solid")){p.setColor(resolvedColor("wall")|0xff000000);canvas.drawRect(full,p);}
         }
@@ -315,5 +319,21 @@ public final class NativeV11Canvas extends View {
             if("diamond".equals(old.optString("kind"))){set(next,"glass",old.optInt("glass",72));set(next,"rim",old.optInt("rim",100));}
             try{activeLayers(selected).put(layerIndex,next);}catch(JSONException e){throw new IllegalStateException(e);}}
         else{activeLayers(selected).put(next);layerIndex=layerCount()-1;}changed();
+    }
+
+    void animationsActive(boolean active){animations.active(active);if(active)invalidate();}
+    @Override protected boolean verifyDrawable(android.graphics.drawable.Drawable who){return animations!=null&&animations.owns(who)||super.verifyDrawable(who);}
+    private boolean drawOriginalDesign(Canvas canvas,RectF r,String key){
+        if(key.isEmpty())return false;
+        if(animations.draw(canvas,r,key,"contain"))return true;
+        Bitmap bmp=art.original("CLP11/"+key,false);
+        if(bmp==null)return false;
+        Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
+        canvas.drawBitmap(bmp,null,NativeV11Images.fit(r,bmp.getWidth(),bmp.getHeight(),"contain"),paint);return true;
+    }
+    public void addOriginalDesign(String key,String label){
+        if(boxes().length()>=150)return;snapshot();JSONObject b=new JSONObject();set(b,"kind","container");set(b,"x",35);set(b,"y",35);set(b,"w",25);set(b,"h",25);
+        JSONObject l=makeLayer("container");set(l,"name",label);set(l,"designAsset",key);set(b,"groups",new JSONArray().put(makeGroup(l)));set(b,"active",0);
+        boxes().put(b);selected=b;layerIndex=0;preview=false;changed();
     }
 }
