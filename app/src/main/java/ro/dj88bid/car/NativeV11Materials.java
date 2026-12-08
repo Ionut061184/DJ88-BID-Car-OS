@@ -26,7 +26,17 @@ final class NativeV11Materials {
         float rx=r.centerX()+(float)direction[0]*half,ry=r.centerY()+(float)direction[1]*half;
         float bevel=(float)V11Lighting.bevel(shape.optDouble("depth",35)/100,r.width(),r.height());
         c.save();c.clipPath(path);
-        p.setShader(new LinearGradient(lx,ly,rx,ry,colors,new float[]{0,.25f,.72f,1},Shader.TileMode.CLAMP));p.setAlpha(opacity);c.drawRect(r,p);
+        if(shape.optBoolean("experimentalGGX",false)){
+            int base=material.equals("glass")?0x90465d70:material.equals("titanium")?0xff58636d:0xffc7cfd5;
+            double metal=material.equals("glass")?0:1;
+            int[] stops=new int[65];for(int j=0;j<stops.length;j++){
+                double t=j/(double)(stops.length-1);
+                stops[j]=Color.argb(Color.alpha(base),V11Brdf.channel(Color.red(base),t,rough,metal,strength),V11Brdf.channel(Color.green(base),t,rough,metal,strength),V11Brdf.channel(Color.blue(base),t,rough,metal,strength));
+            }
+            p.setShader(new LinearGradient(lx,ly,rx,ry,stops,null,Shader.TileMode.CLAMP));p.setAlpha(opacity);c.drawRect(r,p);
+        }else{
+            p.setShader(new LinearGradient(lx,ly,rx,ry,colors,new float[]{0,.25f,.72f,1},Shader.TileMode.CLAMP));p.setAlpha(opacity);c.drawRect(r,p);
+        }
         p.setShader(new LinearGradient(lx,ly,rx,ry,new int[]{0x90ffffff,0x25ffffff,0x00ffffff,0x00ffffff},new float[]{0,band*.5f,band,1},Shader.TileMode.CLAMP));p.setAlpha(Math.round(opacity*highlight));c.drawRect(r,p);
         p.setShader(new RadialGradient(r.centerX()-(float)direction[0]*r.width()*.3f,r.centerY()-(float)direction[1]*r.height()*.3f,Math.max(1,Math.max(r.width(),r.height())*(.35f+band)),new int[]{0x55d3eaff,0x00d3eaff},null,Shader.TileMode.CLAMP));p.setAlpha(Math.round(opacity*strength));c.drawRect(r,p);
         p.setShader(new LinearGradient(lx,ly,rx,ry,new int[]{0xffd9e8ef,0xff586673,0xff14191f,0xff82939e},new float[]{0,.15f,.60f,1},Shader.TileMode.CLAMP));

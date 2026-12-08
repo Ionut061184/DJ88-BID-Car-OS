@@ -603,6 +603,8 @@ public final class NativeV11Activity extends Activity {
             shapeSlider("Rugozitate (%)",100,draft.optInt("roughness",35),v->{shapePut(draft,"roughness",v);sample.invalidate();});
             shapeSlider("Direcția luminii (°)",360,draft.optInt("lightAngle",135),v->{shapePut(draft,"lightAngle",v);sample.invalidate();});
             shapeSlider("Relief margine (%)",100,draft.optInt("depth",35),v->{shapePut(draft,"depth",v);sample.invalidate();});
+            CheckBox ggx=new CheckBox(this);ggx.setText("Iluminare GGX · experimental");ggx.setTextColor(Color.WHITE);ggx.setChecked(draft.optBoolean("experimentalGGX",false));rows.addView(ggx);
+            ggx.setOnCheckedChangeListener((v,on)->{shapePut(draft,"experimentalGGX",on);sample.invalidate();});
         }
         for(String key:new String[]{"color","color2","stroke"}){
             String label=key.equals("color")?"Culoare fundal":key.equals("color2")?"Culoare gradient":"Culoare contur";
