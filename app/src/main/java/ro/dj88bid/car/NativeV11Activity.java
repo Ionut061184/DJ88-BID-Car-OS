@@ -45,6 +45,9 @@ public final class NativeV11Activity extends Activity {
     private JSONObject importShapeDraft;
     private boolean importShapeCreate;
     private static final int PICK_SHAPE=7110,PICK_LAYER=7111,PICK_VIDEO=7112,PICK_WALL=7113,EXPORT_JSON=7130,IMPORT_JSON=7131,EXPORT_ZIP=7132,IMPORT_ZIP=7133;
+    private final java.util.concurrent.ExecutorService transferWorker=java.util.concurrent.Executors.newSingleThreadExecutor();
+    private android.app.AlertDialog transferDialog;
+    private boolean transferBusy,transferDestroyed;
     private boolean videoReplace;
     private JSONObject videoConfig;
     private NativeV11LocalVideo videoOverlay;
@@ -740,7 +743,7 @@ public final class NativeV11Activity extends Activity {
 
     @Override public void onTrimMemory(int level){super.onTrimMemory(level);textures.trim(level);}
     @Override public void onLowMemory(){super.onLowMemory();textures.clear();if(mapOverlay!=null)mapOverlay.lowMemory();}
-    @Override protected void onDestroy(){stopMap();stopWidget();if(widgetHost!=null)widgetHost.close();if(orientation!=null)orientation.stop();if(weather!=null)weather.close();if(frameMonitor!=null)frameMonitor.stop();textures.clear();super.onDestroy();}
+    @Override protected void onDestroy(){transferDestroyed=true;transferWorker.shutdownNow();if(transferDialog!=null){transferDialog.dismiss();transferDialog=null;}stopMap();stopWidget();if(widgetHost!=null)widgetHost.close();if(orientation!=null)orientation.stop();if(weather!=null)weather.close();if(frameMonitor!=null)frameMonitor.stop();textures.clear();super.onDestroy();}
 
     private void showOemApps(boolean existing){
         newPanel();addRow("‹ Înapoi",()->showSmartConfig(existing));addRow("QF001 · componente din manifest",null);
@@ -928,23 +931,45 @@ public final class NativeV11Activity extends Activity {
     }
     private void themeFile(int code,android.net.Uri uri){
         if(!"content".equals(uri.getScheme())){notice("Document indisponibil.");return;}
-        boolean export=code==EXPORT_JSON||code==EXPORT_ZIP,zip=code==EXPORT_ZIP||code==IMPORT_ZIP;
-        try{
-            if(export){
-                String raw=scene.exportTheme();
-                try(OutputStream out=getContentResolver().openOutputStream(uri,"wt")){
-                    if(out==null)throw new IOException("Document indisponibil");
-                    if(zip)NativeV11ThemePackage.exportZip(out,raw,scene.imageStore());else NativeV11ThemePackage.exportJson(out,raw);
+        if(transferBusy||transferDestroyed||scene==null)return;
+        final boolean export=code==EXPORT_JSON||code==EXPORT_ZIP,zip=code==EXPORT_ZIP||code==IMPORT_ZIP;
+        final String raw;
+        try{raw=export?scene.exportTheme():null;}catch(RuntimeException ex){notice("Temă invalidă.");return;}
+        final NativeV11Images store=scene.imageStore();
+        closePanel();
+        transferBusy=true;
+        transferDialog=new android.app.AlertDialog.Builder(this).setTitle(export?"Export temă":"Import temă").setMessage("Verificarea integrității și transferul fișierelor…").setCancelable(false).create();
+        transferDialog.show();
+        transferWorker.execute(()->{
+            JSONObject candidate=null;String error=null;File staged=null;
+            try{
+                if(export){
+                    // Validate and build the package privately before touching the destination.
+                    staged=File.createTempFile("v11-theme-",".tmp",getCacheDir());
+                    try(OutputStream out=new FileOutputStream(staged)){
+                        if(zip)NativeV11ThemePackage.exportZip(out,raw,store);else NativeV11ThemePackage.exportJson(out,raw);
+                    }
+                    if(Thread.currentThread().isInterrupted())throw new InterruptedIOException("Transfer întrerupt");
+                    try(InputStream in=new FileInputStream(staged);OutputStream out=getContentResolver().openOutputStream(uri,"wt")){
+                        if(out==null)throw new IOException("Document indisponibil");
+                        NativeV11ThemePackage.copy(in,out,105_000_000L);
+                    }
+                }else{
+                    try(InputStream in=getContentResolver().openInputStream(uri)){
+                        if(in==null)throw new IOException("Document indisponibil");
+                        candidate=zip?NativeV11ThemePackage.importZip(in,store):NativeV11ThemePackage.importJson(in,store);
+                    }
                 }
-                notice(zip?"Pachet exportat.":"JSON exportat, fără fișiere imagine.");closePanel();
-            }else{
-                JSONObject candidate;
-                try(InputStream in=getContentResolver().openInputStream(uri)){
-                    if(in==null)throw new IOException("Document indisponibil");
-                    candidate=zip?NativeV11ThemePackage.importZip(in,scene.imageStore()):NativeV11ThemePackage.importJson(in,scene.imageStore());
-                }
-                confirm("Încarci tema în editor? Salvarea anterioară rămâne intactă. Widgeturile Android și video locale trebuie reasociate.",()->{if(scene.importTheme(candidate)){notice("Temă importată. Salvează când este verificată.");closePanel();}else notice("Temă invalidă.");});
-            }
-        }catch(Exception ex){notice("Transfer temă nereușit: "+ex.getMessage());}
+            }catch(Exception ex){error=ex.getMessage()==null?ex.getClass().getSimpleName():ex.getMessage();}
+            finally{if(staged!=null)staged.delete();}
+            final JSONObject result=candidate;final String failure=error;
+            runOnUiThread(()->{
+                if(transferDestroyed||isFinishing()||isDestroyed())return;
+                transferBusy=false;if(transferDialog!=null){transferDialog.dismiss();transferDialog=null;}
+                if(failure!=null){notice("Transfer temă nereușit: "+failure);return;}
+                if(export){notice(zip?"Pachet exportat.":"JSON exportat, fără fișiere imagine.");return;}
+                if(result!=null)confirm("Încarci tema în editor? Salvarea anterioară rămâne intactă. Widgeturile Android și video locale trebuie reasociate.",()->{if(scene.importTheme(result)){notice("Temă importată. Salvează când este verificată.");closePanel();}else notice("Temă invalidă.");});
+            });
+        });
     }
 }

@@ -60,7 +60,8 @@ public final class NativeV11Canvas extends View {
             }
         }return true;
     }
-    private void remember(String prior){undo.push(prior);while(undo.size()>60)undo.removeLast();redo.clear();}
+    private static void limitHistory(ArrayDeque<String> stack){long chars=0;for(String s:stack)chars+=s.length();while(stack.size()>1&&(stack.size()>60||chars>4_000_000L)){chars-=stack.removeLast().length();}}
+    private void remember(String prior){if(prior==null||prior.equals(undo.peek()))return;undo.push(prior);limitHistory(undo);redo.clear();}
     private void snapshot(){remember(state.toString());}
     private void changed(){invalidate();}
     private void deselect(){selected=null;layerIndex=0;changed();}
@@ -68,12 +69,12 @@ public final class NativeV11Canvas extends View {
     public void setTheme(int theme){if(theme<1||theme>3||theme==theme())return;snapshot();set(state,"theme",theme);changed();}
     String exportTheme(){if(!valid(state))throw new IllegalStateException("Temă invalidă");return state.toString();}
     boolean importTheme(JSONObject candidate){if(!valid(candidate))return false;snapshot();state=candidate;preview=false;deselect();return true;}
-    public void loadSaved(){JSONObject j=parse(prefs.getString("saved",""));if(valid(j))state=j;deselect();}
+    public void loadSaved(){JSONObject j=parse(prefs.getString("saved",""));if(!valid(j))j=parse(prefs.getString("previous",""));if(valid(j))state=j;deselect();}
     public boolean save(){if(!valid(state))return false;String old=prefs.getString("saved",null),next=state.toString();if(next.equals(old))return true;SharedPreferences.Editor e=prefs.edit();if(valid(parse(old)))e.putString("previous",old);return e.putString("saved",next).commit();}
     public void recover(){JSONObject j=parse(prefs.getString("previous",prefs.getString("saved","")));if(valid(j)){snapshot();state=j;deselect();}}
     public void reset(){snapshot();state=fresh();deselect();}
-    public void undo(){if(undo.isEmpty())return;redo.push(state.toString());state=parse(undo.pop());deselect();}
-    public void redo(){if(redo.isEmpty())return;undo.push(state.toString());state=parse(redo.pop());deselect();}
+    public void undo(){if(undo.isEmpty())return;redo.push(state.toString());limitHistory(redo);state=parse(undo.pop());deselect();}
+    public void redo(){if(redo.isEmpty())return;undo.push(state.toString());limitHistory(undo);state=parse(redo.pop());deselect();}
     public boolean hasSelection(){return selected!=null;}
     public String selectedText(){JSONObject l=layer();return l==null?"":l.optString("text");}
     public void editText(String text){JSONObject l=layer();if(l==null||!l.optString("kind").equals("text"))return;snapshot();set(l,"text",text);changed();}

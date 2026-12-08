@@ -16,7 +16,7 @@ final class NativeV11Images {
     private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
     NativeV11Images(Context c,NativeV11TextureCache cache){context=c;this.cache=cache;dir=new File(c.getFilesDir(),"v11-images");}
     String importImage(Uri uri)throws Exception{try(InputStream in=context.getContentResolver().openInputStream(uri)){return importStream(in,null);}}
-    String importStream(InputStream source,String expected)throws Exception{
+    synchronized String importStream(InputStream source,String expected)throws Exception{
         if(!dir.isDirectory()&&!dir.mkdirs())throw new IOException("Stocare indisponibilă");
         File tmp=File.createTempFile("import-",".tmp",dir);
         try{
@@ -24,7 +24,7 @@ final class NativeV11Images {
             try(OutputStream out=new FileOutputStream(tmp)){InputStream in=source;
                 if(in==null)throw new IOException("Imagine indisponibilă");
                 byte[] buffer=new byte[16384];int n;long size=0;
-                while((n=in.read(buffer))!=-1){size+=n;if(size>MAX_BYTES)throw new IOException("Limită 20 MB");digest.update(buffer,0,n);out.write(buffer,0,n);}
+                while((n=in.read(buffer))!=-1){if(Thread.currentThread().isInterrupted())throw new InterruptedIOException("Import întrerupt");size+=n;if(size>MAX_BYTES)throw new IOException("Limită 20 MB");digest.update(buffer,0,n);out.write(buffer,0,n);}
             }
             BitmapFactory.Options bounds=new BitmapFactory.Options();bounds.inJustDecodeBounds=true;BitmapFactory.decodeFile(tmp.getPath(),bounds);
             if(bounds.outWidth<=0||bounds.outHeight<=0||(long)bounds.outWidth*bounds.outHeight>MAX_PIXELS)throw new IOException("Imagine invalidă sau peste 8 megapixeli");
@@ -38,7 +38,7 @@ final class NativeV11Images {
     }
     File verifiedFile(String key)throws Exception{
         if(key==null||!key.matches("[a-f0-9]{64}"))throw new IOException("Identificator imagine invalid");File f=new File(dir,key);if(!f.isFile()||f.length()>MAX_BYTES)throw new IOException("Imagine lipsă sau prea mare: "+key);
-        MessageDigest hash=MessageDigest.getInstance("SHA-256");try(InputStream in=new FileInputStream(f)){byte[] buf=new byte[16384];int n;while((n=in.read(buf))!=-1)hash.update(buf,0,n);}StringBuilder hex=new StringBuilder();for(byte v:hash.digest())hex.append(String.format(Locale.ROOT,"%02x",v&255));if(!key.equals(hex.toString()))throw new IOException("Imagine coruptă");return f;
+        MessageDigest hash=MessageDigest.getInstance("SHA-256");try(InputStream in=new FileInputStream(f)){byte[] buf=new byte[16384];int n;while((n=in.read(buf))!=-1){if(Thread.currentThread().isInterrupted())throw new InterruptedIOException("Verificare întreruptă");hash.update(buf,0,n);}}StringBuilder hex=new StringBuilder();for(byte v:hash.digest())hex.append(String.format(Locale.ROOT,"%02x",v&255));if(!key.equals(hex.toString()))throw new IOException("Imagine coruptă");return f;
     }
     Bitmap load(String key){
         if(!key.matches("[a-f0-9]{64}"))return null;

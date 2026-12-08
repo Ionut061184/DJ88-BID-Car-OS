@@ -28,9 +28,10 @@ final class NativeV11ThemePackage {
         }else if(node instanceof JSONArray){JSONArray a=(JSONArray)node;for(int n=0;n<a.length();n++)visit(a.opt(n),keys,sanitize,depth+1);}
     }
     private static void key(Set<String> keys,String k)throws IOException{if(!k.matches("[a-f0-9]{64}"))throw new IOException("Referință imagine invalidă");keys.add(k);if(keys.size()>MAX_IMAGES)throw new IOException("Prea multe imagini");}
-    static byte[] read(InputStream in,long max)throws IOException{
-        ByteArrayOutputStream out=new ByteArrayOutputStream();byte[] buf=new byte[16384];int n;long size=0;
-        while((n=in.read(buf))!=-1){size+=n;if(size>max)throw new IOException("Limită dimensiune depășită");out.write(buf,0,n);}return out.toByteArray();
+    static byte[] read(InputStream in,long max)throws IOException{ByteArrayOutputStream out=new ByteArrayOutputStream();copy(in,out,max);return out.toByteArray();}
+    static void copy(InputStream in,OutputStream out,long max)throws IOException{
+        byte[] buf=new byte[16384];int n;long size=0;
+        while((n=in.read(buf))!=-1){if(Thread.currentThread().isInterrupted())throw new InterruptedIOException("Transfer întrerupt");size+=n;if(size>max)throw new IOException("Limită dimensiune depășită");out.write(buf,0,n);}
     }
     static void exportJson(OutputStream out,String raw)throws Exception{JSONObject theme=portable(raw);out.write(theme.toString().getBytes(StandardCharsets.UTF_8));}
     static JSONObject importJson(InputStream in,NativeV11Images store)throws Exception{JSONObject theme=portable(new String(read(in,JSON_LIMIT),StandardCharsets.UTF_8));for(String k:references(theme))store.verifiedFile(k);return theme;}
@@ -39,7 +40,7 @@ final class NativeV11ThemePackage {
         for(String key:keys){File f=store.verifiedFile(key);total+=f.length();if(total>TOTAL_LIMIT)throw new IOException("Pachet peste 100 MB");files.add(f);}
         try(ZipOutputStream zip=new ZipOutputStream(out)){
             zip.putNextEntry(new ZipEntry("theme.json"));zip.write(theme.toString().getBytes(StandardCharsets.UTF_8));zip.closeEntry();
-            byte[] buf=new byte[16384];for(File f:files){zip.putNextEntry(new ZipEntry("images/"+f.getName()));try(InputStream in=new FileInputStream(f)){int n;while((n=in.read(buf))!=-1)zip.write(buf,0,n);}zip.closeEntry();}
+            for(File f:files){zip.putNextEntry(new ZipEntry("images/"+f.getName()));try(InputStream in=new FileInputStream(f)){copy(in,zip,IMAGE_LIMIT);}zip.closeEntry();}
         }
     }
     static JSONObject importZip(InputStream in,NativeV11Images store)throws Exception{
