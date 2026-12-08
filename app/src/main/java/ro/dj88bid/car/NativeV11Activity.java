@@ -302,6 +302,7 @@ public final class NativeV11Activity extends Activity {
         if(scene.hasSelection()){
             addRow("Layers widget",this::showLayers);
             addRow("Proprietăți strat / grup · BID",this::showLayerProperties);
+            addRow("Geometrie container (%)",this::showBoxGeometry);
             addRow("Background widgets",this::showBoxStyles);
             addRow("Formă container",()->showShapeEditor(false,scene.shapeDraft()));
         }
@@ -392,7 +393,7 @@ public final class NativeV11Activity extends Activity {
         HorizontalScrollView scroll=new HorizontalScrollView(this);LinearLayout strip=new LinearLayout(this);strip.setOrientation(LinearLayout.HORIZONTAL);scroll.addView(strip);
         for(int i=0;i<scene.groupCount();i++){final int index=i;groupButton(strip,(i==scene.activeGroupIndex()?"✓ ":"")+scene.groupName(i)+" "+(i+1),()->{scene.chooseGroup(index);showLayers();});}
         groupButton(strip,"＋ Grup",()->{scene.addGroup();showLayers();});groupButton(strip,"←",()->{scene.reorderGroup(-1);showLayers();});groupButton(strip,"→",()->{scene.reorderGroup(1);showLayers();});
-        groupButton(strip,"✕ Grup",()->confirm(scene.groupCount()==1?"Ștergi ultima grupă și căsuța?":"Ștergi grupul selectat?",()->{scene.removeGroup();if(scene.hasSelection())showLayers();else closePanel();}));
+        groupButton(strip,"✕ Grup",()->{if(scene.groupCount()<=1){notice("Păstrează cel puțin un grup.");return;}confirm("Ștergi grupul selectat?",()->{scene.removeGroup();showLayers();});});
         diamondTray.addView(scroll,new FrameLayout.LayoutParams(-1,-1));root.addView(diamondTray);positionDiamondTray();for(View v:controls.values())v.bringToFront();
     }
     private void groupButton(LinearLayout parent,String name,Runnable action){
@@ -404,7 +405,7 @@ public final class NativeV11Activity extends Activity {
     private void showLayerProperties(){
         newPanel();addRow("‹",this::showLayers);if(!scene.hasSelection())return;
         textField("Nume grup",scene.groupName(scene.activeGroupIndex()),scene::renameGroup);
-        if(scene.layerCount()==0)return;
+        if(scene.layerCount()==0){addRow("Activare grup la eveniment · "+scene.groupEvent(),()->showEvents(true));addRow("＋ Adaugă strat",()->chooseLayerType(false));addRow("OK",this::closePanel);return;}
         textField("Name",scene.layerString("name",""),v->scene.setLayerString("name",v));
         if(scene.layerKind().equals("text"))textField("Text liber",scene.selectedText(),scene::editText);
         for(String k:new String[]{"x","y","w","h","font","opacity"}){
@@ -415,7 +416,15 @@ public final class NativeV11Activity extends Activity {
         if(scene.isDiamond())addRow("Diamond · Proprietăți",this::showDiamondProperties);
         if(scene.layerKind().equals("o_favorite")||scene.layerKind().equals("o_favorite_h"))addRow("Configurează favorite",this::showFavorites);
         if(scene.layerKind().equals("o_car"))addRow("Schimbă sigla mașinii",()->pickImage(PICK_LAYER));
-        if(scene.layerKind().equals("o_app")||scene.layerKind().equals("o_app_icon"))addRow("Alege aplicația",()->showInstalled(false,true));
+        if(scene.layerKind().equals("o_app")||scene.layerKind().equals("o_app_icon")){
+            addRow("Alege / schimbă aplicația",()->showInstalled(false,true));
+            if(!scene.layerString("target","").isEmpty()){
+                textField("Rename",scene.layerString("actionLabel",""),v->{if(!v.trim().isEmpty())scene.setLayerString("actionLabel",v.trim());});
+                if(scene.layerKind().equals("o_app"))addRow("Show name · "+(scene.appShowName()?"Da":"Nu"),()->{scene.toggleAppName();showLayerProperties();});
+                addRow("Clear selection",()->confirm("Elimini aplicația aleasă?",()->{scene.clearApp();showLayerProperties();}));
+            }
+        }
+        textField("Culoare individuală strat",String.format(java.util.Locale.ROOT,"#%06X",scene.individualColor()&0xffffff),v->{try{scene.setIndividualColor(Color.parseColor(v));}catch(Exception e){notice("Culoare invalidă");}});
         addRow("Imagine originală / iconiță",()->pickImage(PICK_LAYER));
         addRow("Încadrare imagine · "+scene.layerString("imageFit","contain"),()->new android.app.AlertDialog.Builder(this).setTitle("Imagine").setItems(new String[]{"Păstrează integral","Umple containerul"},(dlg,n)->{scene.setLayerString("imageFit",n==0?"contain":"cover");showLayerProperties();}).show());
         addRow("Elimină imaginea stratului",()->{scene.clearLayerImage();showLayerProperties();});
@@ -467,8 +476,29 @@ public final class NativeV11Activity extends Activity {
         addRow("None",()->{scene.selectWallpaper("black");closePanel();});
         addRow("BID original",()->{scene.selectWallpaper("official");closePanel();});
     }
+    private void boxField(String label,String value,java.util.function.Consumer<String> action,Runnable refresh){
+        addRow(label+" · "+value,()->{EditText e=new EditText(this);e.setSingleLine(true);e.setText(value);
+            new android.app.AlertDialog.Builder(this).setTitle(label).setView(e).setNegativeButton("Cancel",null).setPositiveButton("OK",(d,w)->{action.accept(e.getText().toString());refresh.run();}).show();});
+    }
+    private void showBoxGeometry(){
+        newPanel();if(!scene.hasSelection())return;addRow("‹ Înapoi",this::showProperties);
+        for(String k:new String[]{"x","y","w","h"})boxField(k.toUpperCase()+" %",Double.toString(scene.boxNumber(k,k.equals("w")||k.equals("h")?25:0)),v->{try{if(!scene.setBoxNumber(k,Double.parseDouble(v.replace(',','.'))))notice("Valoare invalidă");}catch(NumberFormatException e){notice("Valoare invalidă");}},this::showBoxGeometry);
+        addRow("OK",this::closePanel);
+    }
     private void showBoxStyles(){
-        newPanel();addRow("Forme BID · avansat",()->showShapeEditor(false,scene.shapeDraft()));for(String style:new String[]{"none","solid","soft","round"}){String label=style.substring(0,1).toUpperCase()+style.substring(1);addRow(label,()->{scene.setBoxStyle(style);closePanel();});}
+        newPanel();if(!scene.hasSelection())return;addRow("‹ Înapoi",this::showProperties);
+        addRow("Forme BID · avansat",()->showShapeEditor(false,scene.shapeDraft()));
+        for(String style:new String[]{"none","solid","soft","round"}){String label=style.substring(0,1).toUpperCase()+style.substring(1);addRow(label,()->{scene.setBoxStyle(style);showBoxStyles();});}
+        boxField("Culoare proprie (fundal standard)",String.format(java.util.Locale.ROOT,"#%06X",scene.boxColor()&0xffffff),v->{try{scene.setBoxColor(Color.parseColor(v));}catch(Exception e){notice("Culoare invalidă");}},this::showBoxStyles);
+        addRow("Culoare implicită",()->{scene.resetBoxColor();showBoxStyles();});
+        TextView opacityTitle=new TextView(this);opacityTitle.setTextColor(Color.WHITE);rows.addView(opacityTitle);
+        SeekBar opacity=new SeekBar(this);opacity.setMax(100);opacity.setProgress((int)Math.round(scene.boxNumber("opacity",1)*100));opacityTitle.setText("Transparență container · "+opacity.getProgress()+"% opacitate");rows.addView(opacity);
+        opacity.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
+            public void onStartTrackingTouch(SeekBar s){}
+            public void onProgressChanged(SeekBar s,int p,boolean user){if(user)opacityTitle.setText("Transparență container · "+p+"% opacitate");}
+            public void onStopTrackingTouch(SeekBar s){scene.setBoxNumber("opacity",s.getProgress()/100.0);}
+        });
+        addRow("OK",this::closePanel);
     }
 
     private static final String[] EVENTS={"none","stop","move","day","night","song","weather","notification"};
@@ -876,10 +906,18 @@ public final class NativeV11Activity extends Activity {
         }
     }
 
+    private void showFavoriteOptions(int index){
+        JSONObject item=scene.favoriteApps().optJSONObject(index);if(item==null){showFavorites();return;}
+        newPanel();addRow("‹ Înapoi",this::showFavorites);
+        boxField("Rename",item.optString("actionLabel"),v->scene.renameFavorite(index,v),()->showFavoriteOptions(index));
+        addRow("Mută înainte",()->{scene.moveFavorite(index,-1);showFavorites();});
+        addRow("Mută după",()->{scene.moveFavorite(index,1);showFavorites();});
+        addRow("Delete · elimină din favorite",()->confirm("Elimini aplicația din favorite, fără dezinstalare?",()->{scene.removeFavorite(index);showFavorites();}));
+    }
     private void showFavorites(){
         edge="right";newPanel();addRow("‹ Înapoi",this::showLayerProperties);addRow("Favorite · maximum 12 aplicații",null);
         JSONArray list=scene.favoriteApps();
-        for(int n=0;n<list.length();n++){final int index=n;JSONObject item=list.optJSONObject(n);if(item!=null)addRow("✕ "+item.optString("actionLabel"),()->confirm("Elimini aplicația din favorite?",()->{scene.removeFavorite(index);showFavorites();}));}
+        for(int n=0;n<list.length();n++){final int index=n;JSONObject item=list.optJSONObject(n);if(item!=null)addRow(item.optString("actionLabel"),()->showFavoriteOptions(index));}
         addRow("＋ Adaugă aplicație",()->{newPanel();addRow("‹ Înapoi",this::showFavorites);for(android.content.pm.ResolveInfo info:installedApps()){
             String label=info.loadLabel(getPackageManager()).toString(),target=info.activityInfo.packageName+"/"+info.activityInfo.name;
             addRow(label,()->{if(!scene.addFavorite(target,label))notice("Aplicație deja adăugată sau limită atinsă.");showFavorites();});
