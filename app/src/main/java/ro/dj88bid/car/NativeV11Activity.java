@@ -552,7 +552,7 @@ public final class NativeV11Activity extends Activity {
         dialog.setOnShowListener(v->dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(b->{String id=youtubeId(input.getText().toString());if(id.isEmpty()){input.setError("Link YouTube invalid.");return;}scene.assignSmart("youtube","YouTube",id,existing);dialog.dismiss();closePanel();}));dialog.show();
     }
     private void runNativeAction(JSONObject action){
-        String kind=action.optString("kind"),type=action.optString("action","Empty"),target=action.optString("target");
+        final String kind=action.optString("kind"),type=action.optString("action","Empty"),target=action.optString("target");
         if(kind.equals("localVideo")){openLocalVideo(action);return;}
         if(kind.equals("nativeMap")){openMap(action);return;}
         if(kind.equals("androidWidget")){openAndroidWidget(action);return;}
@@ -567,16 +567,17 @@ public final class NativeV11Activity extends Activity {
                 if(kind.equals("o_menu")){showLaunchableApps();return;}
                 try{startActivity(new android.content.Intent(android.speech.RecognizerIntent.ACTION_WEB_SEARCH));}catch(RuntimeException ex){notice("Căutare vocală indisponibilă.");}return;
             }
+            if((kind.equals("a_wi_fi")||kind.equals("a_bluetooth")||kind.equals("a_light"))&&!instruments.stationary()){notice("Setările sunt disponibile în staționare.");return;}
             if(kind.equals("a_wi_fi")){openSettings(android.provider.Settings.ACTION_WIFI_SETTINGS);return;}
             if(kind.equals("a_bluetooth")){openSettings(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS);return;}
             if(kind.equals("a_light")){openSettings(android.provider.Settings.ACTION_DISPLAY_SETTINGS);return;}
-            if(kind.equals("p_player"))kind="p_play";
-            if(!instruments.command(kind,action.optDouble("fraction",0)))notice("Comandă media indisponibilă.");
+            String command=kind.equals("p_player")?"p_play":kind;
+            if(!instruments.command(command,action.optDouble("fraction",0)))notice("Comandă media indisponibilă.");
             scene.invalidate();return;
         }
         if(type.equals("Player used")){
             String pkg=instruments.activePlayer();if(pkg.isEmpty()){notice("Player indisponibil");return;}
-            confirm("Deschizi playerul extern în staționare?",()->{try{android.content.Intent intent=getPackageManager().getLaunchIntentForPackage(pkg);if(intent!=null)startActivity(intent);else notice("Playerul nu poate fi deschis.");}catch(RuntimeException ex){notice("Playerul nu poate fi deschis.");}});return;
+            confirm("Deschizi playerul extern în staționare?",()->{if(!instruments.stationary()){notice("Staționare GPS neconfirmată.");return;}try{android.content.Intent intent=getPackageManager().getLaunchIntentForPackage(pkg);if(intent!=null)startActivity(intent);else notice("Playerul nu poate fi deschis.");}catch(RuntimeException ex){notice("Playerul nu poate fi deschis.");}});return;
         }
         if(kind.equals("androidApp")||kind.equals("youtube")||type.equals("Your application")){
             confirm("Deschizi aplicația externă în staționare?",()->{

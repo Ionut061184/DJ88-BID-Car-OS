@@ -52,6 +52,7 @@ public final class NativeV11Canvas extends View {
                 if(b.has("groups")){JSONArray groups=b.optJSONArray("groups");if(groups==null||groups.length()<1||groups.length()>30)return false;
                     for(int gi=0;gi<groups.length();gi++){JSONObject group=groups.optJSONObject(gi);JSONArray layers=group==null?null:group.optJSONArray("layers");if(layers==null||layers.length()>100)return false;
                         for(int li=0;li<layers.length();li++){JSONObject layer=layers.optJSONObject(li);if(layer==null)return false;
+                            if(layer.has("favorites")){JSONArray favorites=layer.optJSONArray("favorites");if(favorites==null||favorites.length()>12)return false;for(int f=0;f<favorites.length();f++){JSONObject app=favorites.optJSONObject(f);if(app==null||!app.optString("action").equals("Your application")||app.optString("target").length()>512)return false;}}
                             double x=layer.optDouble("x",0),y=layer.optDouble("y",0),w=layer.optDouble("w",100),h=layer.optDouble("h",100),opacity=layer.optDouble("opacity",1);
                             if(!Double.isFinite(x)||!Double.isFinite(y)||!Double.isFinite(w)||!Double.isFinite(h)||!Double.isFinite(opacity)||x<0||y<0||w<0||h<0||x+w>100.01||y+h>100.01||opacity<0||opacity>1)return false;
                         }
@@ -165,6 +166,7 @@ public final class NativeV11Canvas extends View {
             if(selected==null){outside.run();changed();return true;}
             before=state.toString();x0=val(selected,"x");y0=val(selected,"y");w0=val(selected,"w");h0=val(selected,"h");drag=true;changed();return true;
         }
+        if(action==MotionEvent.ACTION_POINTER_DOWN&&preview){pointer=-1;return true;}
         if(action==MotionEvent.ACTION_MOVE&&drag&&selected!=null){
             int i=e.findPointerIndex(pointer);if(i<0)return true;float dx=e.getX(i)-downX,dy=e.getY(i)-downY;if(!moved&&Math.hypot(dx,dy)<dp(3))return true;
             moved=true;dx=dx*100/getWidth();dy=dy*100/getHeight();
@@ -175,6 +177,7 @@ public final class NativeV11Canvas extends View {
         if(action==MotionEvent.ACTION_CANCEL){if(drag&&moved){state=parse(before);deselect();}drag=false;pointer=-1;return true;}
         if(action==MotionEvent.ACTION_UP||(action==MotionEvent.ACTION_POINTER_UP&&e.getPointerId(e.getActionIndex())==pointer)){
             if(preview&&action==MotionEvent.ACTION_UP){
+                if(pointer<0){return true;}
                 float dx=e.getX()-downX,dy=e.getY()-downY;
                 if(Math.abs(dx)>dp(55)&&Math.abs(dx)>Math.abs(dy))goPage(pageIndex()+(dx<0?1:-1));
                 else if(Math.hypot(dx,dy)<dp(12))runAt(e.getX(),e.getY());
@@ -298,7 +301,7 @@ public final class NativeV11Canvas extends View {
             JSONArray layers=activeLayers(b);for(int j=layers.length()-1;j>=0;j--){
                 JSONObject l=layers.optJSONObject(j);if(l==null||l.optDouble("opacity",1)<=0||!eventMatches(l.optString("show","none")))continue;
                 RectF hit=layerRect(r,l);if(!hit.contains(x,y))continue;
-                if(isFavorite(l)){JSONArray list=l.optJSONArray("favorites");if(list!=null)for(int f=0;f<list.length();f++){JSONObject app=list.optJSONObject(f);if(app!=null&&favoriteCell(hit,l,f,list.length()).contains(x,y)){actions.run(app);return;}}return;}
+                if(isFavorite(l)){JSONArray list=l.optJSONArray("favorites");if(list!=null)for(int f=0;f<Math.min(12,list.length());f++){JSONObject app=list.optJSONObject(f);if(app!=null&&favoriteCell(hit,l,f,Math.min(12,list.length())).contains(x,y)){actions.run(app);return;}}return;}
                 if(!l.optString("action","Empty").equals("Empty")){actions.run(l);return;}
                 String id=l.optString("kind");if(NativeV11Instruments.clickable(id)){
                     JSONObject request=new JSONObject();set(request,"action","V11Widget");set(request,"kind",id);set(request,"fraction",Math.max(0,Math.min(1,(x-hit.left)/Math.max(1,hit.width()))));actions.run(request);return;
